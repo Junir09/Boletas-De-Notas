@@ -457,3 +457,244 @@
     transform: translateY(0);
   }
 }
+
+.asignar-grados {
+  gap: 18px;
+}
+
+.asignar-grados > h2 {
+  color: #17243b;
+  font-size: clamp(1.55rem, 2.2vw, 1.85rem);
+  letter-spacing: -0.035em;
+}
+
+.asignar-grados > p {
+  margin-top: -10px;
+  color: #718097;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.asignar-grados .search-box {
+  display: flex;
+  width: min(100%, 480px);
+  min-height: 40px;
+  align-items: center;
+  gap: 9px;
+  padding: 0 11px;
+  border: 1px solid #dfe5ee;
+  border-radius: 9px;
+  color: #8793a5;
+  background: #fff;
+  box-shadow: none;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.asignar-grados .search-box:focus-within {
+  border-color: #7798ec;
+  box-shadow: 0 0 0 3px rgba(56, 103, 232, 0.11);
+}
+
+.asignar-grados .search-box input {
+  min-width: 0;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  color: #263650;
+  background: transparent;
+  font: inherit;
+  font-size: 0.82rem;
+  box-shadow: none;
+}
+
+.asignar-grados .search-box input:focus {
+  border: 0;
+  box-shadow: none;
+}
+
+.asignar-grados .search-box input::placeholder {
+  color: #9aa5b5;
+}
+
+.asignar-grados .selection-actions {
+  min-height: 42px;
+  gap: 10px;
+  padding: 11px 13px;
+  border: 1px solid #e6ebf2;
+  border-radius: 11px;
+  background: #fff;
+}
+
+.asignar-grados .selection-count {
+  margin-right: auto;
+  color: #758198;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.asignar-grados .selection-count strong {
+  color: #273853;
+  font-weight: 700;
+}
+
+.asignar-grados .selection-actions button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid #dfe6f0;
+  border-radius: 8px;
+  color: #47618e;
+  background: #f7f9fc;
+  box-shadow: none;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.asignar-grados .selection-actions button:hover {
+  transform: none;
+  border-color: #cbd8ef;
+  color: #34589d;
+  background: #eff4ff;
+  box-shadow: none;
+}
+
+.asignar-grados .selection-actions button.clear-selection {
+  gap: 7px;
+  border-color: transparent;
+  color: #8792a3;
+  background: transparent;
+  box-shadow: none;
+}
+
+.asignar-grados .selection-actions button.clear-selection:hover:not(:disabled) {
+  color: #b0525b;
+  background: #fff3f4;
+}
+
+.asignar-grados .selection-actions button.clear-selection:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.asignar-grados .grade-assignment-actions {
+  gap: 10px;
+}
+
+.asignar-grados .grade-assignment-actions label {
+  margin-right: -4px;
+  color: #5e6c83;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.asignar-grados .grade-assignment-actions select {
+  min-height: 40px;
+  padding: 0 11px;
+  border-color: #dfe5ee;
+  border-radius: 8px;
+  font-size: 0.82rem;
+}
+
+.asignar-grados .grade-assignment-actions button {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid #dfe6f0;
+  border-radius: 8px;
+  color: #47618e;
+  background: #f7f9fc;
+  box-shadow: none;
+  font-size: 0.8rem;
+}
+
+.asignar-grados .grade-assignment-actions button:hover {
+  transform: none;
+  border-color: #cbd8ef;
+  color: #34589d;
+  background: #eff4ff;
+  box-shadow: none;
+}
+
+.asignar-grados .grade-assignment-actions button[aria-label^="Promover"] {
+  color: #28785c;
+  background: #f0faf5;
+  border-color: #d7eee2;
+}
+
+.asignar-grados .grade-assignment-actions button[aria-label^="Promover"]:hover {
+  color: #1c684d;
+  background: #e3f6eb;
+  border-color: #bde5cd;
+}
+
+.asignar-grados .grade-assignment-actions button[aria-label^="Bajar"] {
+  color: #ad5b47;
+  background: #fff7f2;
+  border-color: #f3e1d6;
+}
+
+.asignar-grados .grade-assignment-actions button[aria-label^="Bajar"]:hover {
+  color: #994533;
+  background: #fff0e8;
+  border-color: #efd0c1;
+}
+
+.asignar-grados .grade-assignment-actions [role="status"] {
+  color: #66758b;
+  font-size: 0.8rem;
+}
+
+.asignar-grados .grado-title span {
+  color: #263650;
+  font-size: 0.94rem;
+}
+
+.asignar-grados .table td button[aria-label] {
+  width: 34px;
+  min-height: 34px;
+  justify-content: center;
+  margin-right: 5px;
+  padding: 6px;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.asignar-grados .table td button[aria-label^="Promover"] {
+  color: #28785c;
+  background: #f0faf5;
+  border-color: #d7eee2;
+}
+
+.asignar-grados .table td button[aria-label^="Bajar"] {
+  color: #ad5b47;
+  background: #fff7f2;
+  border-color: #f3e1d6;
+}
+
+.asignar-grados .table td button[aria-label]:hover {
+  transform: none;
+  box-shadow: none;
+}
+
+@media (max-width: 768px) {
+  .asignar-grados .search-box {
+    width: 100%;
+    min-height: 40px;
+    flex-direction: row;
+    gap: 9px;
+    padding: 0 11px;
+  }
+
+  .asignar-grados .selection-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .asignar-grados .selection-count {
+    width: 100%;
+  }
+
+  .asignar-grados .selection-actions button {
+    width: auto;
+  }
+}

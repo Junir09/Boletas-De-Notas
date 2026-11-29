@@ -1,16 +1,32 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import '../assets/css/docente/boletas.css';
 import { api } from '../api';
+import { agruparActividadesPorCompetencia, promedioAnual, promedioDeActividades, redondearNota } from './promedios';
+import { Calculator, Plus, Save, Trash2 } from 'lucide-react';
+
+const nombresBimestres = ['Primer', 'Segundo', 'Tercer', 'Cuarto'];
+
+const formatearEtiqueta = (value) => {
+  const corregido = String(value || '').trim()
+    .replace(/\beducacion\b/gi, (word) => (word[0] === word[0].toUpperCase() ? 'Educación' : 'educación'))
+    .replace(/\blocalizacion\b/gi, (word) => (word[0] === word[0].toUpperCase() ? 'Localización' : 'localización'));
+  return corregido
+    ? corregido[0].toLocaleUpperCase('es-PE') + corregido.slice(1)
+    : '';
+};
 
 export default function Boletas({ seleccion }) {
   const [alumnos, setAlumnos] = useState([]);
   const [actividades, setActividades] = useState([]);
   const [notas, setNotas] = useState({});
+  const [notasEditadas, setNotasEditadas] = useState({});
   const [loading, setLoading] = useState(false);
   const [actividadSel, setActividadSel] = useState(null);
+  const [bimestreSel, setBimestreSel] = useState(1);
+  const [schoolYearPeriod, setSchoolYearPeriod] = useState(null);
+  const [competencias, setCompetencias] = useState([]);
+  const [competenciaSel, setCompetenciaSel] = useState('');
   const [promOpen, setPromOpen] = useState(false);
-  const [promNombre, setPromNombre] = useState('');
-  const [promSeleccion, setPromSeleccion] = useState([]);
   const [delOpen, setDelOpen] = useState(false);
   const [promLinks, setPromLinks] = useState({});
 
@@ -41,24 +57,42 @@ export default function Boletas({ seleccion }) {
   const cargarActividades = useCallback(async () => {
     try {
       const qs = `?curso_id=${seleccion.cursoId}&grado_id=${seleccion.gradoId}` + (seleccion.seccionId ? `&seccion_id=${seleccion.seccionId}` : '');
+      const competenciesResponse = await fetch(api(`/api/cursos/${seleccion.cursoId}/competencias`));
+      const competenciesResult = await competenciesResponse.json();
+      if (!competenciesResponse.ok || !competenciesResult.ok || !Array.isArray(competenciesResult.data)) {
+        throw new Error(competenciesResult.error || 'No se pudieron cargar las competencias del curso');
+      }
+      setCompetencias(competenciesResult.data);
+      setCompetenciaSel((current) => (
+        competenciesResult.data.some((competency) => String(competency.id) === String(current))
+          ? current
+          : String(competenciesResult.data[0]?.id || '')
+      ));
+      const periodResponse = await fetch(api('/api/periodos-escolares/activo'));
+      const periodResult = await periodResponse.json();
+      if (!periodResponse.ok || !periodResult.ok) throw new Error(periodResult.error || 'No se pudo cargar el calendario escolar');
+      setSchoolYearPeriod(periodResult.data || null);
       const resp = await fetch(api(`/api/curso-actividades${qs}`));
       const json = await resp.json();
       const list = (resp.ok && json.ok && Array.isArray(json.data)) ? json.data : [];
       setActividades(list);
-      if (list.length > 0 && (!actividadSel || !list.find(a => a.id === actividadSel))) {
-        setActividadSel(list[0].id);
-      }
+      setActividadSel((current) => list.some((activity) => Number(activity.id) === Number(current))
+        ? current
+        : (list[0] ? Number(list[0].id) : null));
       const notasInicial = {};
       for (const act of list) {
         const r = await fetch(api(`/api/actividad-notas?actividad_id=${act.id}`));
         const j = await r.json();
         const m = {};
         if (r.ok && j.ok && Array.isArray(j.data)) {
-          for (const row of j.data) { m[row.estudiante_dni] = row.nota ?? ''; }
+          for (const row of j.data) {
+            m[row.estudiante_dni] = row.nota == null ? '' : (redondearNota(row.nota) ?? '');
+          }
         }
         notasInicial[act.id] = m;
       }
       setNotas(notasInicial);
+      setNotasEditadas({});
 
       // Cargar dependencias de promedios
       const rD = await fetch(api(`/api/promedio-detalle${qs}`));
@@ -76,10 +110,20 @@ export default function Boletas({ seleccion }) {
       }
       setPromLinks(links);
     } catch (e) {
+      setSchoolYearPeriod(null);
+      setCompetencias([]);
+      setCompetenciaSel('');
       setActividades([]);
       setNotas({});
+      setNotasEditadas({});
+      setPromLinks({});
+      setAlertInfo({
+        open: true,
+        title: 'No se pudo cargar el calendario',
+        msg: e.message || 'No se pudo consultar el año escolar activo. Inténtalo nuevamente.'
+      });
     }
-  }, [seleccion, actividadSel]);
+  }, [seleccion]);
 
   useEffect(() => {
     if (!seleccion || !seleccion.cursoId || !seleccion.gradoId) return;
@@ -87,78 +131,301 @@ export default function Boletas({ seleccion }) {
     cargarActividades();
   }, [seleccion, cargarAlumnos, cargarActividades]);
 
-  
+  const actividadesDelBimestre = actividades.filter((activity) => (
+    activity.tipo === 'actividad' && Number(activity.bimestre) === bimestreSel
+  ));
+  const promediosDelBimestre = actividades.filter((activity) => (
+    activity.tipo === 'bimestre' && Number(activity.bimestre) === bimestreSel
+  ));
+  const promediosAnuales = actividades.filter((activity) => activity.tipo === 'anual');
+  const actividadesSinCompetencia = actividades.filter((activity) => (
+    activity.tipo === 'actividad'
+    && activity.competencia_id == null
+    && (activity.bimestre == null || Number(activity.bimestre) === bimestreSel)
+  ));
+  const actividadSinCompetenciaSeleccionada = actividadesSinCompetencia.find(
+    (activity) => Number(activity.id) === Number(actividadSel)
+  );
+  const actividadesVisibles = [
+    ...actividadesDelBimestre,
+    ...promediosDelBimestre,
+    ...(bimestreSel === 4 ? promediosAnuales : []),
+    ...actividadesSinCompetencia
+  ];
+  const cantidadActividades = actividades.filter((activity) => (
+    activity.tipo === 'actividad' && Number(activity.bimestre) === bimestreSel
+  )).length;
+  const numerosActividades = new Map(
+    actividadesVisibles
+      .filter((activity) => activity.tipo === 'actividad')
+      .map((activity, index) => [Number(activity.id), index + 1])
+  );
+  const textoCantidadActividades = `${cantidadActividades} ${cantidadActividades === 1 ? 'actividad registrada' : 'actividades registradas'}`;
+  const periodoBimestreActual = schoolYearPeriod?.bimestres?.find((period) => Number(period.numero) === bimestreSel);
+  const bimestreBloqueado = !schoolYearPeriod
+    || Boolean(schoolYearPeriod.cerrado)
+    || !periodoBimestreActual
+    || !Boolean(periodoBimestreActual.activo)
+    || Boolean(periodoBimestreActual.cerrado);
+  const anioBloqueado = !schoolYearPeriod || Boolean(schoolYearPeriod.cerrado);
+  const notaMinimaAprobatoria = Number(schoolYearPeriod?.promedio_minimo);
+  const claseNota = (value) => {
+    const nota = value === '' || value == null ? NaN : Number(value);
+    if (!Number.isFinite(nota) || !Number.isFinite(notaMinimaAprobatoria)) return '';
+    return nota >= notaMinimaAprobatoria ? ' nota-aprobada' : ' nota-desaprobada';
+  };
 
   const agregarActividad = () => {
+    if (bimestreBloqueado || !competenciaSel) return;
     setAddActName('');
     setAddActOpen(true);
   };
 
   const confirmarAgregarActividad = async () => {
-    if (!addActName.trim()) return;
+    if (!addActName.trim() || bimestreBloqueado || !competenciaSel) return;
     try {
       const resp = await fetch(api('/api/curso-actividades'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ curso_id: seleccion.cursoId, grado_id: seleccion.gradoId, seccion_id: seleccion.seccionId, nombre: addActName.trim() })
+        body: JSON.stringify({
+          curso_id: seleccion.cursoId,
+          grado_id: seleccion.gradoId,
+          seccion_id: seleccion.seccionId,
+          nombre: addActName.trim(),
+          tipo: 'actividad',
+          bimestre: bimestreSel,
+          competencia_id: Number(competenciaSel)
+        })
       });
       const json = await resp.json();
-      if (resp.ok && json.ok) { await cargarActividades(); setAddActOpen(false); }
-    } catch (e) {}
+      if (!resp.ok || !json.ok) {
+        setAlertInfo({
+          open: true,
+          title: 'No se pudo crear la actividad',
+          msg: json.error || 'Verifica que el curso esté asignado a tu usuario e inténtalo nuevamente.'
+        });
+        return;
+      }
+      await cargarActividades();
+      setActividadSel(json.id);
+      setAddActOpen(false);
+    } catch (e) {
+      setAlertInfo({
+        open: true,
+        title: 'Error de conexión',
+        msg: 'No se pudo conectar con el servidor para crear la actividad.'
+      });
+    }
+  };
+
+  const asignarCompetenciaActividad = async () => {
+    if (!actividadSinCompetenciaSeleccionada || bimestreBloqueado || !competenciaSel) return;
+    try {
+      const response = await fetch(api(`/api/curso-actividades/${actividadSinCompetenciaSeleccionada.id}/bimestre`), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          bimestre: Number(actividadSinCompetenciaSeleccionada.bimestre || bimestreSel),
+          competencia_id: Number(competenciaSel)
+        })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        setAlertInfo({ open: true, title: 'No se pudo asignar', msg: result.error || 'No se pudo asignar una competencia a la actividad' });
+        return;
+      }
+      await cargarActividades();
+    } catch (error) {
+      setAlertInfo({ open: true, title: 'Error de conexión', msg: error.message || 'No se pudo asignar una competencia a la actividad' });
+    }
   };
 
   const abrirPromedios = () => {
-    setPromNombre('');
-    setPromSeleccion([]);
     setPromOpen(true);
   };
 
-  const toggleSeleccion = (id) => {
-    setPromSeleccion(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
-  };
-
   const calcularPromedio = async () => {
-    if (!promNombre.trim()) { setAlertInfo({ open: true, title: 'Atención', msg: 'Ingresa un nombre para el promedio' }); return; }
-    if (promSeleccion.length === 0) { setAlertInfo({ open: true, title: 'Atención', msg: 'Selecciona al menos una actividad' }); return; }
+    if (bimestreBloqueado) return;
+    if (!competencias.length) {
+      setAlertInfo({ open: true, title: 'Sin competencias', msg: 'El administrador debe registrar al menos una competencia para este curso.' });
+      return;
+    }
+    if (!actividadesDelBimestre.length) {
+      setAlertInfo({ open: true, title: 'Atención', msg: 'Agrega al menos una actividad de este bimestre' });
+      return;
+    }
+    const createdIds = [];
+    const nextActivities = [...actividades];
+    const nextNotes = { ...notas };
+    const nextLinks = { ...promLinks };
     try {
-      const resp = await fetch(api('/api/curso-actividades'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ curso_id: seleccion.cursoId, grado_id: seleccion.gradoId, seccion_id: seleccion.seccionId, nombre: promNombre.trim() })
-      });
-      const json = await resp.json();
-      if (!(resp.ok && json.ok && json.id)) { setAlertInfo({ open: true, title: 'Error', msg: 'No se pudo crear la actividad de promedio' }); return; }
-      const nuevaId = json.id;
-      const payload = [];
-      for (const a of alumnos) {
-        let suma = 0;
-        for (const actId of promSeleccion) {
-          const raw = (notas[actId] && notas[actId][a.dni]) !== undefined ? notas[actId][a.dni] : '';
-          const n = raw === '' || raw == null ? 0 : Number(raw);
-          suma += isNaN(n) ? 0 : n;
+      const activitiesByCompetency = agruparActividadesPorCompetencia(competencias, actividadesDelBimestre, bimestreSel);
+      for (const group of activitiesByCompetency) {
+        const competency = competencias.find((item) => Number(item.id) === group.competencia_id);
+        const competenceId = Number(competency.id);
+        const sourceIds = group.actividades.map((activity) => Number(activity.id));
+        const averageName = `Promedio ${nombresBimestres[bimestreSel - 1]} Bimestre`;
+        let average = nextActivities.find((activity) => (
+          activity.tipo === 'bimestre'
+          && Number(activity.bimestre) === bimestreSel
+          && Number(activity.competencia_id) === competenceId
+        ));
+        let averageId = average ? Number(average.id) : 0;
+        if (!averageId) {
+          const response = await fetch(api('/api/curso-actividades'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              curso_id: seleccion.cursoId,
+              grado_id: seleccion.gradoId,
+              seccion_id: seleccion.seccionId,
+              competencia_id: competenceId,
+              nombre: averageName,
+              tipo: 'bimestre',
+              bimestre: bimestreSel
+            })
+          });
+          const result = await response.json();
+          if (!response.ok || !result.ok || !result.id) {
+            throw new Error(result.error || `No se pudo crear el promedio de ${competency.nombre}`);
+          }
+          averageId = Number(result.id);
+          createdIds.push(averageId);
+          average = {
+            id: averageId,
+            nombre: averageName,
+            tipo: 'bimestre',
+            bimestre: bimestreSel,
+            competencia_id: competenceId,
+            competencia_nombre: competency.nombre
+          };
+          nextActivities.push(average);
         }
-        const denom = promSeleccion.length;
-        const prom = denom > 0 ? Math.round((suma / denom) * 100) / 100 : 0;
-        payload.push({ dni: a.dni, nota: prom });
+
+        const averageNotes = Object.fromEntries(alumnos.map((student) => [
+          student.dni,
+          promedioDeActividades(sourceIds, student.dni, nextNotes)
+        ]));
+        const notesResponse = await fetch(api('/api/actividad-notas/bulk'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            actividad_id: averageId,
+            notas: alumnos.map((student) => ({ dni: student.dni, nota: averageNotes[student.dni] }))
+          })
+        });
+        const notesResult = await notesResponse.json();
+        if (!notesResponse.ok || !notesResult.ok) {
+          throw new Error(notesResult.error || `No se pudo guardar el promedio de ${competency.nombre}`);
+        }
+        nextNotes[averageId] = averageNotes;
+
+        if (sourceIds.length) {
+          const linksResponse = await fetch(api('/api/promedio-detalle'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ promedio_id: averageId, actividades_ids: sourceIds })
+          });
+          const linksResult = await linksResponse.json();
+          if (!linksResponse.ok || !linksResult.ok) {
+            throw new Error(linksResult.error || `No se pudieron asociar las notas de ${competency.nombre}`);
+          }
+        }
+        nextLinks[averageId] = sourceIds;
       }
-      await fetch(api('/api/actividad-notas/bulk'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actividad_id: nuevaId, notas: payload })
-      });
 
-      // Guardar dependencias en BD
-      await fetch(api('/api/promedio-detalle'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ promedio_id: nuevaId, actividades_ids: promSeleccion })
-      });
+      for (const competency of competencias) {
+        const competenceId = Number(competency.id);
+        const quarterIds = nextActivities
+          .filter((activity) => activity.tipo === 'bimestre' && Number(activity.competencia_id) === competenceId)
+          .sort((a, b) => Number(a.bimestre) - Number(b.bimestre))
+          .map((activity) => Number(activity.id));
+        if (quarterIds.length !== 4) continue;
 
-      setPromLinks(prev => ({ ...prev, [nuevaId]: [...promSeleccion] }));
+        const annualName = 'Promedio Anual';
+        let annual = nextActivities.find((activity) => (
+          activity.tipo === 'anual' && Number(activity.competencia_id) === competenceId
+        ));
+        let annualId = annual ? Number(annual.id) : 0;
+        if (!annualId) {
+          const response = await fetch(api('/api/curso-actividades'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              curso_id: seleccion.cursoId,
+              grado_id: seleccion.gradoId,
+              seccion_id: seleccion.seccionId,
+              competencia_id: competenceId,
+              nombre: annualName,
+              tipo: 'anual'
+            })
+          });
+          const result = await response.json();
+          if (!response.ok || !result.ok || !result.id) {
+            throw new Error(result.error || `No se pudo crear el promedio anual de ${competency.nombre}`);
+          }
+          annualId = Number(result.id);
+          createdIds.push(annualId);
+          annual = {
+            id: annualId,
+            nombre: annualName,
+            tipo: 'anual',
+            bimestre: null,
+            competencia_id: competenceId,
+            competencia_nombre: competency.nombre
+          };
+          nextActivities.push(annual);
+        }
+
+        const annualNotes = Object.fromEntries(alumnos.map((student) => [
+            student.dni,
+            promedioAnual(quarterIds, student.dni, nextNotes)
+        ]));
+        const annualNotesResponse = await fetch(api('/api/actividad-notas/bulk'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            actividad_id: annualId,
+            notas: alumnos.map((student) => ({ dni: student.dni, nota: annualNotes[student.dni] }))
+          })
+        });
+        const annualNotesJson = await annualNotesResponse.json();
+        if (!annualNotesResponse.ok || !annualNotesJson.ok) {
+          throw new Error(annualNotesJson.error || `No se pudieron guardar las notas anuales de ${competency.nombre}`);
+        }
+        nextNotes[annualId] = annualNotes;
+        const annualLinksResponse = await fetch(api('/api/promedio-detalle'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ promedio_id: annualId, actividades_ids: quarterIds })
+        });
+        const annualLinksJson = await annualLinksResponse.json();
+        if (!annualLinksResponse.ok || !annualLinksJson.ok) {
+          throw new Error(annualLinksJson.error || `No se pudieron asociar los promedios bimestrales de ${competency.nombre}`);
+        }
+        nextLinks[annualId] = quarterIds;
+      }
+      setPromLinks(nextLinks);
+      setNotas(nextNotes);
       setPromOpen(false);
       await cargarActividades();
     } catch (e) {
-      setAlertInfo({ open: true, title: 'Error', msg: 'Error calculando promedio' });
+      let cleanupFailed = false;
+      for (const id of createdIds.reverse()) {
+        try {
+          const response = await fetch(api(`/api/curso-actividades/${id}`), { method: 'DELETE' });
+          const result = await response.json();
+          if (!response.ok || !result.ok) cleanupFailed = true;
+        } catch (_) {
+          cleanupFailed = true;
+        }
+      }
+      await cargarActividades();
+      setAlertInfo({
+        open: true,
+        title: 'Error',
+        msg: `${e.message || 'Error calculando promedio'}${cleanupFailed ? ' No se pudo revertir completamente el promedio; revisa las boletas antes de volver a intentarlo.' : ''}`
+      });
     }
   };
 
@@ -179,19 +446,26 @@ export default function Boletas({ seleccion }) {
       if (n > 20) val = '20';
     }
 
+    if (String(notas[actividadId]?.[dni] ?? '') !== String(val)) {
+      setNotasEditadas((previous) => ({ ...previous, [`${actividadId}:${dni}`]: true }));
+    }
     setNotas(prev => {
       const next = { ...prev, [actividadId]: { ...(prev[actividadId] || {}), [dni]: val } };
-      for (const [pid, srcs] of Object.entries(promLinks)) {
-        if (srcs.includes(actividadId)) {
-          let suma = 0;
-          for (const srcId of srcs) {
-            const raw = (srcId === actividadId ? val : (next[srcId] && next[srcId][dni]));
-            const n = (raw === '' || raw == null) ? 0 : Number(raw);
-            suma += isNaN(n) ? 0 : n;
-          }
-          const denom = srcs.length;
-          const prom = denom > 0 ? Math.round((suma / denom) * 100) / 100 : 0;
-          next[Number(pid)] = { ...(next[Number(pid)] || {}), [dni]: prom };
+      const queue = [Number(actividadId)];
+      const processed = new Set();
+      while (queue.length) {
+        const sourceId = queue.shift();
+        if (processed.has(sourceId)) continue;
+        processed.add(sourceId);
+        for (const [pid, srcs] of Object.entries(promLinks)) {
+          if (!srcs.map(Number).includes(sourceId)) continue;
+          const parentId = Number(pid);
+          const parent = actividades.find((activity) => Number(activity.id) === parentId);
+          const average = parent && parent.tipo === 'anual'
+            ? promedioAnual(srcs, dni, next)
+            : promedioDeActividades(srcs, dni, next);
+          next[parentId] = { ...(next[parentId] || {}), [dni]: average };
+          queue.push(parentId);
         }
       }
       return next;
@@ -199,26 +473,41 @@ export default function Boletas({ seleccion }) {
   };
 
   const guardarNotas = async () => {
-    for (const act of actividades) {
-      const m = notas[act.id] || {};
-      const payload = [];
-      for (const a of alumnos) {
-        const v = m[a.dni];
-        if (v !== undefined) payload.push({ dni: a.dni, nota: v === '' ? null : Number(v) });
-      }
-      if (payload.length > 0) {
-        await fetch(api('/api/actividad-notas/bulk'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ actividad_id: act.id, notas: payload })
-        });
-      }
+    if (bimestreBloqueado) {
+      setAlertInfo({ open: true, title: 'Bimestre bloqueado', msg: 'El bimestre está desactivado o cerrado; no se pueden guardar notas.' });
+      return;
     }
-    setAlertInfo({ open: true, title: 'Éxito', msg: 'Notas guardadas correctamente' });
+    try {
+      const editableActivities = actividades.filter((activity) => (
+        activity.tipo === 'actividad' && Number(activity.bimestre) === bimestreSel && activity.competencia_id != null
+      ));
+      for (const act of editableActivities) {
+        const m = notas[act.id] || {};
+        const payload = [];
+        for (const a of alumnos) {
+          const v = m[a.dni];
+          if (v !== undefined) payload.push({ dni: a.dni, nota: v === '' ? null : redondearNota(v) });
+        }
+        if (payload.length > 0) {
+          const response = await fetch(api('/api/actividad-notas/bulk'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ actividad_id: act.id, notas: payload })
+          });
+          const result = await response.json();
+          if (!response.ok || !result.ok) throw new Error(result.error || `No se pudieron guardar las notas de ${act.nombre}`);
+        }
+      }
+      setNotasEditadas({});
+      setAlertInfo({ open: true, title: 'Éxito', msg: 'Notas guardadas correctamente' });
+    } catch (error) {
+      setAlertInfo({ open: true, title: 'Error al guardar', msg: error.message || 'No se pudieron guardar las notas' });
+    }
   };
 
   const confirmarEliminarActividad = async () => {
     if (!actividadSel) { setDelOpen(false); return; }
+    if (bimestreBloqueado) { setDelOpen(false); return; }
 
     try {
       const resp = await fetch(api(`/api/curso-actividades/${actividadSel}`), { method: 'DELETE' });
@@ -245,16 +534,12 @@ export default function Boletas({ seleccion }) {
               
               const newVals = {};
               let hasChanges = false;
+              const parent = actividades.find((activity) => Number(activity.id) === pid);
               
               for (const a of alumnos) {
-                let suma = 0;
-                for (const srcId of effectiveSrcs) {
-                  const raw = (currentNotas[srcId] && currentNotas[srcId][a.dni]);
-                  const n = (raw === '' || raw == null) ? 0 : Number(raw);
-                  suma += isNaN(n) ? 0 : n;
-                }
-                const denom = effectiveSrcs.length;
-                const prom = denom > 0 ? Math.round((suma / denom) * 100) / 100 : 0;
+                const prom = parent && parent.tipo === 'anual'
+                  ? promedioAnual(effectiveSrcs, a.dni, currentNotas)
+                  : promedioDeActividades(effectiveSrcs, a.dni, currentNotas);
                 
                 newVals[a.dni] = prom;
                 
@@ -336,58 +621,207 @@ export default function Boletas({ seleccion }) {
   };
 
   return (
-    <>
-      <h1>Registro de Notas</h1>
-      <p>{seleccion ? `${seleccion.cursoNombre} - ${seleccion.gradoNombre}${seleccion.seccionNombre ? ` ${seleccion.seccionNombre}` : ''}` : ''}</p>
+    <section className="notas-page">
+      <header className="notas-page-header">
+        <h1>Registro de notas</h1>
+      </header>
+
       <div className="notas-form">
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button onClick={agregarActividad} disabled={loading}>Agregar actividad/práctica</button>
-          <span>
-            <label style={{ marginRight: 8 }}>Actividad:</label>
-            <select value={actividadSel || ''} onChange={e => setActividadSel(Number(e.target.value) || null)}>
-              {actividades.map(a => (<option key={a.id} value={a.id}>{a.nombre}</option>))}
+        <div className="notas-filter-grid">
+          <div className="notas-filter-field bimestre-controls">
+            <label htmlFor="bimestre-select">Bimestre</label>
+            <div className="bimestre-filter-row">
+              <select
+                id="bimestre-select"
+                value={bimestreSel}
+                onChange={(e) => {
+                  const nextBimestre = Number(e.target.value);
+                  setBimestreSel(nextBimestre);
+                  const nextVisible = actividades.filter((activity) => (
+                    (activity.tipo === 'actividad' && (activity.bimestre == null || Number(activity.bimestre) === nextBimestre))
+                    || (activity.tipo === 'bimestre' && Number(activity.bimestre) === nextBimestre)
+                    || (nextBimestre === 4 && activity.tipo === 'anual')
+                  ));
+                  setActividadSel(nextVisible[0] ? Number(nextVisible[0].id) : null);
+                }}
+              >
+                {nombresBimestres.map((nombre, index) => (
+                  <option key={index + 1} value={index + 1}>{nombre} Bimestre</option>
+                ))}
+              </select>
+              <span className={`bimestre-lock-status${bimestreBloqueado ? ' is-locked' : ''}`}>
+                {!schoolYearPeriod
+                  ? 'Sin año activo'
+                  : periodoBimestreActual?.cerrado
+                    ? 'Bimestre cerrado'
+                    : !periodoBimestreActual?.activo
+                      ? 'Bimestre desactivado'
+                      : 'Bimestre activo'}
+              </span>
+              <span className="bimestre-status">{textoCantidadActividades}</span>
+            </div>
+          </div>
+
+          <div className="notas-filter-field competency-controls">
+            <label htmlFor="competency-select">Competencia</label>
+            <select
+              id="competency-select"
+              value={competenciaSel}
+              onChange={(event) => setCompetenciaSel(event.target.value)}
+              disabled={!competencias.length || bimestreBloqueado}
+            >
+              <option value="">Selecciona una competencia</option>
+              {competencias.map((competency) => (
+                <option key={competency.id} value={competency.id}>{formatearEtiqueta(competency.nombre)}</option>
+              ))}
             </select>
-          </span>
-          <button onClick={() => setDelOpen(true)} disabled={!actividadSel || loading}>Eliminar actividad</button>
-          <button onClick={abrirPromedios} disabled={actividades.length === 0 || loading}>Promedios</button>
-          <button onClick={guardarNotas} disabled={loading}>Guardar notas</button>
+            {!competencias.length && (
+              <span className="competency-empty-message">El administrador aún no registra competencias para este curso.</span>
+            )}
+          </div>
+
+          <div className="notas-filter-field activity-controls">
+            <label htmlFor="activity-select">Actividad</label>
+            <select
+              id="activity-select"
+              value={actividadSel || ''}
+              onChange={(event) => setActividadSel(Number(event.target.value) || null)}
+            >
+              <option value="">Selecciona una actividad</option>
+              {actividadesVisibles.map((activity) => {
+                const numero = numerosActividades.get(Number(activity.id));
+                const nombre = formatearEtiqueta(activity.nombre);
+                const label = numero
+                  ? `Actividad ${numero} · ${nombre}`
+                  : nombre;
+                const competencia = formatearEtiqueta(activity.competencia_nombre || 'Sin competencia');
+                return (
+                  <option key={activity.id} value={activity.id}>
+                    {`${label}${activity.bimestre == null && activity.tipo === 'actividad' ? ' (Sin bimestre)' : ''} — ${competencia}`}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
         </div>
-        <div className="estudiantes-table" style={{ marginTop: 16 }}>
+
+        {bimestreBloqueado && schoolYearPeriod && (
+          <p className="bimestre-locked-message">Este bimestre está bloqueado. Puedes consultar las notas, pero no agregar ni modificar actividades o calificaciones.</p>
+        )}
+
+        <div className="notas-actions">
+          <div className="notas-actions-group">
+            <button
+              type="button"
+              className="notas-action-button notas-action-secondary"
+              onClick={agregarActividad}
+              disabled={loading || bimestreBloqueado || !competenciaSel}
+            >
+              <Plus size={16} aria-hidden="true" />
+              <span>Nueva actividad</span>
+            </button>
+            {actividadSinCompetenciaSeleccionada && (
+              <button
+                type="button"
+                className="notas-action-button notas-action-secondary"
+                onClick={asignarCompetenciaActividad}
+                disabled={loading || bimestreBloqueado || !competenciaSel}
+              >
+                Asignar competencia
+              </button>
+            )}
+            <button
+              type="button"
+              className="notas-action-button notas-action-danger"
+              onClick={() => setDelOpen(true)}
+              disabled={!actividadesVisibles.some((activity) => Number(activity.id) === Number(actividadSel)) || loading || bimestreBloqueado}
+            >
+              <Trash2 size={16} aria-hidden="true" />
+              <span>Eliminar actividad</span>
+            </button>
+          </div>
+          <div className="notas-actions-group notas-actions-right">
+            <button
+              type="button"
+              className="notas-action-button notas-action-calculate"
+              onClick={abrirPromedios}
+              disabled={actividadesDelBimestre.length === 0 || !competencias.length || loading || bimestreBloqueado}
+            >
+              <Calculator size={16} aria-hidden="true" />
+              <span>{promediosDelBimestre.length ? 'Actualizar promedios' : 'Calcular promedios'}</span>
+            </button>
+            <button
+              type="button"
+              className="notas-action-button notas-action-primary"
+              onClick={guardarNotas}
+              disabled={loading || bimestreBloqueado}
+            >
+              <Save size={16} aria-hidden="true" />
+              <span>Guardar notas</span>
+            </button>
+          </div>
+        </div>
+
+        {bimestreSel === 4 && promediosAnuales.length > 0 && (
+          <p className="annual-average-status">
+            Promedios anuales por competencia: {promediosAnuales.map((activity) => formatearEtiqueta(activity.competencia_nombre || activity.nombre)).join(' · ')}
+          </p>
+        )}
+        <div className="estudiantes-table notas-table">
           <div className="table-scroll">
-            <div className={`scroll-area${actividades.length === 0 ? ' no-activities' : ''}`} onScroll={() => setHoveredInfo(null)}>
-              <table>
+            <div className={`scroll-area${actividadesVisibles.length === 0 ? ' no-activities' : ''}`} onScroll={() => setHoveredInfo(null)}>
+              <table className="notas-grade-table">
                 <thead>
                   <tr>
                     <th className="sticky-col sticky-col-1">DNI</th>
-                    <th className="sticky-col sticky-col-2">Apellidos</th>
-                    <th className="sticky-col sticky-col-3">Nombres</th>
-                    {actividades.map(act => (<th key={act.id}>{act.nombre}</th>))}
+                    <th>Apellidos</th>
+                    <th>Nombres</th>
+                    {actividadesVisibles.map((activity) => {
+                      const numero = numerosActividades.get(Number(activity.id));
+                      return (
+                        <th key={activity.id}>
+                          {numero && <span className="activity-number">Actividad {numero}</span>}
+                          <span className="activity-name">{formatearEtiqueta(activity.nombre)}</span>
+                          <small className="competency-column">
+                            {formatearEtiqueta(activity.competencia_nombre || 'Sin competencia')}
+                          </small>
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
                 <tbody>
                   {alumnos.map((a, rowIndex) => (
                     <tr key={a.dni}>
                       <td className="sticky-col sticky-col-1">{a.dni}</td>
-                      <td className="sticky-col sticky-col-2">{a.apellidos}</td>
-                      <td className="sticky-col sticky-col-3">{a.nombres}</td>
-                      {actividades.map(act => (
-                        <td key={act.id + ':' + a.dni}>
+                      <td>{a.apellidos}</td>
+                      <td>{a.nombres}</td>
+                      {actividadesVisibles.map((activity) => (
+                        <td key={activity.id + ':' + a.dni}>
                           <input
-                            id={`nota-${act.id}-${a.dni}`}
+                            id={`nota-${activity.id}-${a.dni}`}
                             type="text"
                             inputMode="decimal"
-                            value={(notas[act.id] && notas[act.id][a.dni]) !== undefined ? notas[act.id][a.dni] : ''}
-                            onChange={e => onChangeNota(act.id, a.dni, e.target.value)}
-                            className="nota-input"
-                            disabled={Boolean(promLinks[act.id]) || esPromedioPorNombre(act.nombre)}
+                            aria-label={`Nota de ${a.nombres} ${a.apellidos} en ${formatearEtiqueta(activity.nombre)}`}
+                            value={(notas[activity.id] && notas[activity.id][a.dni]) !== undefined ? notas[activity.id][a.dni] : ''}
+                            onChange={e => onChangeNota(activity.id, a.dni, e.target.value)}
+                            onBlur={e => {
+                              const value = e.target.value;
+                              if (value !== '') {
+                                const rounded = redondearNota(value);
+                                onChangeNota(activity.id, a.dni, rounded == null ? '' : String(rounded));
+                              }
+                            }}
+                            className={`nota-input${claseNota(notas[activity.id]?.[a.dni])}${notasEditadas[`${activity.id}:${a.dni}`] ? ' nota-editada' : ''}`}
+                            disabled={bimestreBloqueado || Boolean(promLinks[activity.id]) || activity.tipo === 'bimestre' || activity.tipo === 'anual' || !activity.competencia_id || (activity.bimestre == null && (activity.tipo === 'actividad' || esPromedioPorNombre(activity.nombre))) || (activity.tipo === 'actividad' && Number(activity.bimestre) !== bimestreSel) || anioBloqueado}
                             autoComplete="off"
-                            onMouseEnter={(e) => handleMouseEnterNota(e, act.id, a.dni)}
+                            onMouseEnter={(e) => handleMouseEnterNota(e, activity.id, a.dni)}
                             onMouseLeave={handleMouseLeaveNota}
                             onKeyDown={e => {
                               if (e.key === 'Enter') {
                                 e.preventDefault();
                                 const next = alumnos[rowIndex + 1];
-                                if (next) focusInput(act.id, next.dni);
+                                if (next) focusInput(activity.id, next.dni);
                               }
                             }}
                           />
@@ -396,7 +830,10 @@ export default function Boletas({ seleccion }) {
                     </tr>
                   ))}
                   {alumnos.length === 0 && (
-                    <tr><td colSpan={3 + actividades.length}>Sin alumnos</td></tr>
+                    <tr><td colSpan={3 + actividadesVisibles.length}>Sin alumnos</td></tr>
+                  )}
+                  {alumnos.length > 0 && actividadesVisibles.length === 0 && (
+                    <tr><td colSpan={3}>Aún no hay actividades para este bimestre</td></tr>
                   )}
                 </tbody>
               </table>
@@ -409,28 +846,18 @@ export default function Boletas({ seleccion }) {
         <div className="modal-overlay">
           <div className="modal-card">
             <div className="modal-header">
-              <h3>Crear promedio</h3>
+              <h3>{promediosDelBimestre.length ? 'Actualizar promedios por competencia' : 'Crear promedios por competencia'}</h3>
               <button className="close" onClick={() => setPromOpen(false)}>×</button>
             </div>
             <div className="modal-body">
-              <div style={{ marginBottom: 12 }}>
-                <label style={{ marginRight: 8 }}>Nombre del promedio:</label>
-                <input type="text" value={promNombre} onChange={e => setPromNombre(e.target.value)} />
-              </div>
-              <div>
-                <p>Selecciona actividades a promediar:</p>
-                <div className="activities-list">
-                  {actividades.map(a => (
-                    <label key={a.id} className="activity-item">
-                      <input type="checkbox" checked={promSeleccion.includes(a.id)} onChange={() => toggleSeleccion(a.id)} />
-                      <span>{a.nombre}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
+              <p>
+                Se calculará un promedio independiente por cada competencia del {nombresBimestres[bimestreSel - 1].toLowerCase()} bimestre usando
+                {' '}{actividadesDelBimestre.length} {actividadesDelBimestre.length === 1 ? 'actividad' : 'actividades'}.
+                Se promedian únicamente las notas registradas en las actividades asignadas a cada competencia.
+              </p>
               <div style={{ marginTop: 16, display: 'flex', gap: 12 }}>
-                <button onClick={calcularPromedio}>Calcular y crear</button>
-                <button onClick={() => setPromOpen(false)}>Cancelar</button>
+                <button className="btn-primary" onClick={calcularPromedio} disabled={loading || bimestreBloqueado}>Calcular y guardar</button>
+                <button className="btn-secondary" onClick={() => setPromOpen(false)}>Cancelar</button>
               </div>
             </div>
           </div>
@@ -447,8 +874,8 @@ export default function Boletas({ seleccion }) {
             <div className="modal-body">
               <p>¿Eliminar la actividad seleccionada y sus notas?</p>
               <div style={{ marginTop: 16, display: 'flex', gap: 12 }}>
-                <button onClick={confirmarEliminarActividad}>Eliminar</button>
-                <button onClick={() => setDelOpen(false)}>Cancelar</button>
+                <button className="btn-danger" onClick={confirmarEliminarActividad}>Eliminar</button>
+                <button className="btn-secondary" onClick={() => setDelOpen(false)}>Cancelar</button>
               </div>
             </div>
           </div>
@@ -466,7 +893,7 @@ export default function Boletas({ seleccion }) {
             <div className="modal-body">
               <p>{alertInfo.msg}</p>
               <div style={{ marginTop: 16, display: 'flex', justifyContent: 'flex-end' }}>
-                <button onClick={() => setAlertInfo({ ...alertInfo, open: false })}>Aceptar</button>
+                <button className="btn-primary" onClick={() => setAlertInfo({ ...alertInfo, open: false })}>Aceptar</button>
               </div>
             </div>
           </div>
@@ -492,8 +919,8 @@ export default function Boletas({ seleccion }) {
                 placeholder="Ej. Práctica 1"
               />
               <div style={{ marginTop: 16, display: 'flex', gap: 12 }}>
-                <button onClick={confirmarAgregarActividad}>Crear</button>
-                <button onClick={() => setAddActOpen(false)}>Cancelar</button>
+                <button className="btn-primary" onClick={confirmarAgregarActividad}>Crear</button>
+                <button className="btn-secondary" onClick={() => setAddActOpen(false)}>Cancelar</button>
               </div>
             </div>
           </div>
@@ -541,6 +968,6 @@ export default function Boletas({ seleccion }) {
           )}
         </div>
       )}
-    </>
+    </section>
   );
 }

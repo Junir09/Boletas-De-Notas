@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Home, UserPlus, GraduationCap, Users, BookOpen, Settings, LogOut } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Building2, Home, UserPlus, GraduationCap, Users, BookOpen, Settings, LogOut, CalendarDays } from 'lucide-react';
 
 import RegistrarEstudiantes from './RegistrarEstudiantes';
 import RegistrarDocentes from './RegistrarDocentes';
@@ -8,148 +8,233 @@ import ListaDocentes from './ListaDocentes';
 import ConfiguracionSistema from './ConfiguracionSistema';
 import Cursos from './Cursos';
 import AsignarGrados from './AsignarGrados';
+import { api } from '../api';
+import logoDefault from '../assets/images/logo.png';
 import '../assets/css/admin/sidebar.css';
 import '../assets/css/admin/inicio.css';
+
+const ACCESOS_RAPIDOS = [
+  {
+    vista: 'registrar_estudiantes',
+    titulo: 'Registrar Estudiantes',
+    descripcion: 'Incorpora estudiantes de forma individual o importa sus datos desde una plantilla.',
+    Icono: UserPlus
+  },
+  {
+    vista: 'registrar_docentes',
+    titulo: 'Registrar Docentes',
+    descripcion: 'Registra docentes y habilita sus credenciales para acceder al sistema.',
+    Icono: GraduationCap
+  },
+  {
+    vista: 'lista_estudiantes',
+    titulo: 'Lista de Estudiantes',
+    descripcion: 'Consulta y administra los datos de los estudiantes registrados.',
+    Icono: Users
+  },
+  {
+    vista: 'lista_docentes',
+    titulo: 'Lista de Docentes',
+    descripcion: 'Consulta la información docente y gestiona sus asignaciones.',
+    Icono: Users
+  },
+  {
+    vista: 'asignar_grados',
+    titulo: 'Asignar Grados',
+    descripcion: 'Organiza a los estudiantes por grado y sección.',
+    Icono: GraduationCap
+  },
+  {
+    vista: 'cursos',
+    titulo: 'Cursos',
+    descripcion: 'Crea y administra los cursos disponibles en el sistema.',
+    Icono: BookOpen
+  }
+];
+
+const normalizarNombreInstitucion = (nombre) => String(nombre || '')
+  .trim()
+  .replace(/^instituto\s+de\s+educaci[oó]n\b/i, 'Instituto de Educación');
+
 function AdminHome() {
   const [vista, setVista] = useState('inicio');
+  const [institucion, setInstitucion] = useState({
+    nombre: 'Instituto de Educación',
+    logo: logoDefault
+  });
+  const [metricas, setMetricas] = useState({
+    estudiantes: null,
+    docentes: null,
+    cursos: null,
+    anio: null
+  });
+  const [errorMetricas, setErrorMetricas] = useState('');
 
   const ir = (v) => setVista(v);
-  const cerrarSesion = () => { window.location.href = '/acceso'; };
 
+  useEffect(() => {
+    try {
+      const config = JSON.parse(localStorage.getItem('config') || '{}');
+      setInstitucion({
+        nombre: normalizarNombreInstitucion(config.institutionName || 'Instituto de Educación'),
+        logo: config.logoDataUrl || logoDefault
+      });
+    } catch (error) {
+      console.error('No se pudo cargar la identidad de la institución.', error);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (vista !== 'inicio') return undefined;
+    let active = true;
+
+    const cargarMetricas = async () => {
+      setErrorMetricas('');
+      try {
+        const response = await fetch(api('/api/admin/resumen'));
+        const result = await response.json();
+        if (!response.ok || !result.ok) {
+          throw new Error(result.error || 'No se pudieron cargar las métricas');
+        }
+        if (!active) return;
+        setMetricas(result.data);
+      } catch (error) {
+        if (!active) return;
+        setMetricas({ estudiantes: null, docentes: null, cursos: null, anio: null });
+        setErrorMetricas(error.message);
+      }
+    };
+
+    cargarMetricas();
+    return () => { active = false; };
+  }, [vista]);
+
+  const cerrarSesion = () => {
+    localStorage.removeItem('authToken');
+    localStorage.removeItem('dni');
+    window.location.href = '/acceso';
+  };
   return (
-    <div className="layout">
-      
-      {/* === SIDEBAR === */}
-      <aside className="sidebar">
-        <div className="sidebar-title">Administrador</div>
+    <div className="admin-layout">
+      <aside className="admin-sidebar">
+        <div className="admin-brand">
+          <img src={institucion.logo} alt="" className="admin-brand-logo" />
+          <span title={institucion.nombre}>{institucion.nombre}</span>
+          <Building2 size={16} aria-hidden="true" />
+        </div>
 
-        <nav className="sidebar-menu">
+        <section className="admin-profile" aria-label="Perfil del administrador">
+          <div className="admin-avatar" aria-hidden="true">AD</div>
+          <div className="admin-profile-copy">
+            <strong>Administrador</strong>
+            <span>Administrador</span>
+          </div>
+        </section>
 
-          <button className={vista === 'inicio' ? 'active' : ''} onClick={() => ir('inicio')}>
-            <Home size={18} />
+        <nav className="admin-nav" aria-label="Navegación principal">
+          <button className={vista === 'inicio' ? 'active' : ''} aria-current={vista === 'inicio' ? 'page' : undefined} onClick={() => ir('inicio')}>
+            <Home size={18} aria-hidden="true" />
             <span>Inicio</span>
           </button>
-
-          <button className={vista === 'registrar_estudiantes' ? 'active' : ''} onClick={() => ir('registrar_estudiantes')}>
-            <UserPlus size={18} />
+          <button className={vista === 'registrar_estudiantes' ? 'active' : ''} aria-current={vista === 'registrar_estudiantes' ? 'page' : undefined} onClick={() => ir('registrar_estudiantes')}>
+            <UserPlus size={18} aria-hidden="true" />
             <span>Registrar estudiantes</span>
           </button>
-
-          <button className={vista === 'registrar_docentes' ? 'active' : ''} onClick={() => ir('registrar_docentes')}>
-            <GraduationCap size={18} />
+          <button className={vista === 'registrar_docentes' ? 'active' : ''} aria-current={vista === 'registrar_docentes' ? 'page' : undefined} onClick={() => ir('registrar_docentes')}>
+            <GraduationCap size={18} aria-hidden="true" />
             <span>Registrar docentes</span>
           </button>
-
-          <button className={vista === 'lista_estudiantes' ? 'active' : ''} onClick={() => ir('lista_estudiantes')}>
-            <Users size={18} />
-            <span>Lista estudiantes</span>
+          <button className={vista === 'lista_estudiantes' ? 'active' : ''} aria-current={vista === 'lista_estudiantes' ? 'page' : undefined} onClick={() => ir('lista_estudiantes')}>
+            <Users size={18} aria-hidden="true" />
+            <span>Lista de estudiantes</span>
           </button>
-
-          <button className={vista === 'lista_docentes' ? 'active' : ''} onClick={() => ir('lista_docentes')}>
-            <Users size={18} />
-            <span>Lista docentes</span>
+          <button className={vista === 'lista_docentes' ? 'active' : ''} aria-current={vista === 'lista_docentes' ? 'page' : undefined} onClick={() => ir('lista_docentes')}>
+            <Users size={18} aria-hidden="true" />
+            <span>Lista de docentes</span>
           </button>
-
-          <button className={vista === 'asignar_grados' ? 'active' : ''} onClick={() => ir('asignar_grados')}>
-            <GraduationCap size={18} />
+          <button className={vista === 'asignar_grados' ? 'active' : ''} aria-current={vista === 'asignar_grados' ? 'page' : undefined} onClick={() => ir('asignar_grados')}>
+            <GraduationCap size={18} aria-hidden="true" />
             <span>Asignar grados</span>
           </button>
-
-          <button className={vista === 'cursos' ? 'active' : ''} onClick={() => ir('cursos')}>
-            <BookOpen size={18} />
+          <button className={vista === 'cursos' ? 'active' : ''} aria-current={vista === 'cursos' ? 'page' : undefined} onClick={() => ir('cursos')}>
+            <BookOpen size={18} aria-hidden="true" />
             <span>Cursos</span>
           </button>
-
-          <button className={vista === 'config' ? 'active' : ''} onClick={() => ir('config')}>
-            <Settings size={18} />
+          <button className={vista === 'config' ? 'active' : ''} aria-current={vista === 'config' ? 'page' : undefined} onClick={() => ir('config')}>
+            <Settings size={18} aria-hidden="true" />
             <span>Configuración</span>
           </button>
-
-          <button onClick={cerrarSesion} className="logout-btn">
-            <LogOut size={18} />
+        </nav>
+        <div className="admin-sidebar-bottom">
+          <button onClick={cerrarSesion} className="admin-logout">
+            <LogOut size={18} aria-hidden="true" />
             <span>Cerrar sesión</span>
           </button>
-
-        </nav>
+        </div>
       </aside>
 
-      {/* === CONTENIDO === */}
-      <main className="content">
+      <main className="admin-content">
         {vista === 'inicio' && (
-          <div className="inicio-container">
-            <h1>Panel Administrador</h1>
-            <p className="intro">Bienvenido al sistema de gestión de boletas de notas. Aquí puedes administrar estudiantes, docentes, cursos y configuraciones del sistema.</p>
-            
-            <div className="funciones-grid">
-              
-              <div className="funcion-card" onClick={() => ir('registrar_estudiantes')}>
-                <div className="funcion-icon">
-                  <UserPlus size={24} />
+          <div className="admin-home">
+            <header className="admin-home-heading">
+              <h1>Panel Administrador</h1>
+              <p>Resumen general y accesos rápidos para gestionar tu institución.</p>
+            </header>
+
+            <section className="admin-metrics" aria-label="Resumen del sistema">
+              <article className="admin-metric-card">
+                <span className="admin-metric-icon"><Users size={19} aria-hidden="true" /></span>
+                <div><span>Estudiantes registrados</span><strong>{metricas.estudiantes ?? '—'}</strong></div>
+              </article>
+              <article className="admin-metric-card">
+                <span className="admin-metric-icon"><GraduationCap size={19} aria-hidden="true" /></span>
+                <div><span>Docentes activos</span><strong>{metricas.docentes ?? '—'}</strong></div>
+              </article>
+              <article className="admin-metric-card">
+                <span className="admin-metric-icon"><BookOpen size={19} aria-hidden="true" /></span>
+                <div><span>Cursos</span><strong>{metricas.cursos ?? '—'}</strong></div>
+              </article>
+              <article className="admin-metric-card">
+                <span className="admin-metric-icon"><CalendarDays size={19} aria-hidden="true" /></span>
+                <div><span>Año lectivo</span><strong>{metricas.anio || '—'}</strong></div>
+              </article>
+            </section>
+
+            {errorMetricas && <p className="admin-metrics-error" role="status">{errorMetricas}</p>}
+
+            <section className="admin-shortcuts" aria-labelledby="admin-shortcuts-title">
+              <div className="admin-section-heading">
+                <div>
+                  <h2 id="admin-shortcuts-title">Accesos rápidos</h2>
+                  <p>Entra directamente a las tareas más frecuentes.</p>
                 </div>
-                <h3>Registrar Estudiantes</h3>
-                <p>Registra estudiantes de forma individual o masiva mediante archivos Excel/CSV. Exporta plantillas y gestiona la información de los alumnos.</p>
               </div>
-
-              <div className="funcion-card" onClick={() => ir('registrar_docentes')}>
-                <div className="funcion-icon">
-                  <GraduationCap size={24} />
-                </div>
-                <h3>Registrar Docentes</h3>
-                <p>Agrega docentes al sistema con su DNI, nombre completo y descripción. El sistema genera automáticamente sus credenciales de acceso.</p>
+              <div className="funciones-grid">
+                {ACCESOS_RAPIDOS.map(({ vista: destino, titulo, descripcion, Icono }) => (
+                  <button
+                    type="button"
+                    className="funcion-card"
+                    key={destino}
+                    onClick={() => ir(destino)}
+                  >
+                    <span className="funcion-icon"><Icono size={20} aria-hidden="true" /></span>
+                    <span className="funcion-card-title">{titulo}</span>
+                    <span className="funcion-card-description">{descripcion}</span>
+                    <span className="funcion-card-link">Abrir <span aria-hidden="true">→</span></span>
+                  </button>
+                ))}
               </div>
-
-              <div className="funcion-card" onClick={() => ir('lista_estudiantes')}>
-                <div className="funcion-icon">
-                  <Users size={24} />
-                </div>
-                <h3>Lista de Estudiantes</h3>
-                <p>Visualiza todos los estudiantes registrados en el sistema con su información completa: DNI, apellidos, nombres, grado y sección.</p>
-              </div>
-
-              <div className="funcion-card" onClick={() => ir('lista_docentes')}>
-                <div className="funcion-icon">
-                  <Users size={24} />
-                </div>
-                <h3>Lista de Docentes</h3>
-                <p>Consulta y edita la información de los docentes. Asigna cursos, modifica datos personales y gestiona sus credenciales de acceso.</p>
-              </div>
-
-              <div className="funcion-card" onClick={() => ir('asignar_grados')}>
-                <div className="funcion-icon">
-                  <GraduationCap size={24} />
-                </div>
-                <h3>Asignar Grados</h3>
-                <p>Asigna grados (1° a 6°) y secciones a los estudiantes. Busca por DNI, selecciona múltiples alumnos y promueve o baja de grado fácilmente.</p>
-              </div>
-
-              <div className="funcion-card" onClick={() => ir('cursos')}>
-                <div className="funcion-icon">
-                  <BookOpen size={24} />
-                </div>
-                <h3>Gestión de Cursos</h3>
-                <p>Crea, edita y elimina cursos del sistema. Asigna cursos a docentes y gestiona las materias disponibles para cada grado.</p>
-              </div>
-
-              <div className="funcion-card" onClick={() => ir('config')}>
-                <div className="funcion-icon">
-                  <Settings size={24} />
-                </div>
-                <h3>Configuración del Sistema</h3>
-                <p>Personaliza el título de bienvenida, logo institucional, grados disponibles y secciones. Configura los parámetros generales del sistema.</p>
-              </div>
-
-            </div>
-
-            <div className="ayuda-section">
-              <h3>¿Necesitas ayuda?</h3>
-              <p>Usa el menú lateral para navegar entre las diferentes secciones. Cada módulo cuenta con instrucciones específicas para facilitar su uso.</p>
-            </div>
+            </section>
           </div>
         )}
         {vista === 'registrar_estudiantes' && <RegistrarEstudiantes />}
         {vista === 'registrar_docentes' && <RegistrarDocentes />}
-        {vista === 'lista_estudiantes' && <ListaEstudiantes />}
-        {vista === 'lista_docentes' && <ListaDocentes />}
+        {vista === 'lista_estudiantes' && (
+          <ListaEstudiantes onRegister={() => setVista('registrar_estudiantes')} />
+        )}
+        {vista === 'lista_docentes' && (
+          <ListaDocentes onRegister={() => setVista('registrar_docentes')} />
+        )}
         {vista === 'config' && <ConfiguracionSistema />}
         {vista === 'cursos' && <Cursos />}
         {vista === 'asignar_grados' && <AsignarGrados />}

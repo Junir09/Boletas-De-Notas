@@ -1,53 +1,105 @@
 import React from 'react';
+import { ArrowRight, UserRound } from 'lucide-react';
 import '../assets/css/alumnos/cursos.css';
 
+const normalizarNombre = (value) => String(value || '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase()
+  .replace(/[^a-z0-9]+/g, ' ')
+  .trim();
+
+const mostrarNombreCurso = (value) => {
+  const nombre = String(value || '');
+  const normalizado = normalizarNombre(nombre);
+  if (normalizado === 'matematica') return 'Matemática';
+  if (normalizado === 'matematicas') return 'Matemáticas';
+  return nombre;
+};
+
+const mostrarGrado = (value) => {
+  const nombre = normalizarNombre(value);
+  const numero = nombre.match(/\d+/);
+  if (numero) return `${numero[0]}.°`;
+  const ordinales = { primero: 1, segundo: 2, tercero: 3, cuarto: 4, quinto: 5, sexto: 6 };
+  const ordinal = Object.keys(ordinales).find((key) => nombre.startsWith(key));
+  return ordinal ? `${ordinales[ordinal]}.°` : String(value || 'Grado');
+};
+
 export default function Cursos({ alumno, cursos, onIrBoletines }) {
-  const grupos = (() => {
-    const map = {};
-    (Array.isArray(cursos) ? cursos : []).forEach(c => {
-      const ds = Array.isArray(c.docentes) ? c.docentes : [];
-      if (ds.length === 0) {
-        const key = '__sin_docente__';
-        if (!map[key]) map[key] = { nombre: 'Docente: (no asignado)', cursos: [] };
-        map[key].cursos.push(c);
-      } else {
-        ds.forEach(d => {
-          const key = typeof d === 'string' ? d : (d.dni || d.nombre);
-          const nombre = typeof d === 'string' ? d : d.nombre;
-          if (!map[key]) map[key] = { nombre, cursos: [] };
-          map[key].cursos.push(c);
-        });
-      }
-    });
-    return Object.values(map);
-  })();
+  const listaCursos = Array.isArray(cursos) ? cursos : [];
+  const grado = mostrarGrado(alumno?.grado);
+  const seccion = String(alumno?.seccion || '').trim();
+  const gradoBadge = alumno?.grado ? `${grado}${seccion ? ` ${seccion}` : ''}` : '—';
+  const anioLectivo = new Date().getFullYear();
+  const saludo = alumno?.nombres
+    ? `Bienvenido, ${alumno.nombres}`
+    : 'Bienvenido';
 
   return (
-    <div className="alumno-cursos">
-      {alumno ? (
-        <h1>Bienvenido {alumno.apellidos} {alumno.nombres}</h1>
-      ) : (
-        <h1>Mis cursos</h1>
-      )}
-      {alumno && (<h2>Mis cursos</h2>)}
-      {(!cursos || cursos.length === 0) && <p>No tienes cursos asignados.</p>}
-      {(cursos && cursos.length > 0) && (
+    <section className="alumno-cursos">
+      <header className="cursos-heading">
         <div>
-          {grupos.map((g, idx) => (
-            <div key={idx} style={{ marginBottom: 16 }}>
-              <h3>{`Docente: ${g.nombre} `}</h3>
-              <div className="cursos-grid">
-                {g.cursos.map(c => (
-                  <div key={c.id} className="curso-card" onClick={() => onIrBoletines && onIrBoletines(c.id)}>
-                    <h3>{c.nombre}</h3>
-                    {alumno ? (<p>{`${String(alumno.grado).includes('°') ? alumno.grado : `${alumno.grado}°`}${alumno.seccion ? ` ${alumno.seccion}` : ''}`}</p>) : null}
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
+          <h1>{saludo}</h1>
+          <p>{alumno?.grado ? `${grado} Grado` : 'Grado no asignado'} · Sección {seccion || '—'} · Año lectivo {anioLectivo}</p>
+        </div>
+      </header>
+
+      <div className="cursos-section-heading">
+        <div>
+          <h2>Mis cursos</h2>
+          <p>Accede a las notas y actividades de cada curso.</p>
+        </div>
+        {listaCursos.length > 0 && (
+          <span className="cursos-count">
+            {listaCursos.length} {listaCursos.length === 1 ? 'curso' : 'cursos'}
+          </span>
+        )}
+      </div>
+
+      {listaCursos.length === 0 ? (
+        <div className="cursos-empty-state">
+          <h3>Aún no tienes cursos asignados</h3>
+          <p>Cuando se te asignen cursos, aparecerán aquí.</p>
+        </div>
+      ) : (
+        <div className="cursos-grid">
+          {listaCursos.map((curso) => {
+            const docentes = Array.isArray(curso.docentes)
+              ? curso.docentes.map((docente) => typeof docente === 'string' ? docente : docente?.nombre).filter(Boolean)
+              : [];
+            const nombreDocente = docentes.length ? docentes.join(', ') : 'Docente por asignar';
+            const nombreCurso = mostrarNombreCurso(curso.nombre);
+
+            return (
+              <button
+                key={curso.id}
+                type="button"
+                className="curso-card"
+                onClick={() => onIrBoletines && onIrBoletines(curso.id)}
+                aria-label={`Ver notas y actividades de ${nombreCurso}`}
+              >
+                <span className="curso-card-accent" aria-hidden="true" />
+                <span className="curso-card-body">
+                  <span className="curso-card-meta">
+                    <span className="curso-card-kicker">CURSO</span>
+                    <span className="curso-grade-badge">{gradoBadge}</span>
+                  </span>
+                  <span className="curso-card-title">{nombreCurso}</span>
+                  <span className="curso-teacher">
+                    <UserRound size={16} aria-hidden="true" />
+                    <span>{nombreDocente}</span>
+                  </span>
+                </span>
+                <span className="curso-card-footer">
+                  <span>Ver notas y actividades</span>
+                  <ArrowRight size={17} aria-hidden="true" />
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
-    </div>
+    </section>
   );
 }

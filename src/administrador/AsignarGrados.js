@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import '../assets/css/admin/asignargrados.css';
 import { api } from '../api';
-import { XCircle, ArrowUpCircle, ArrowDownCircle, ChevronDown, ChevronUp } from 'lucide-react';
+import { XCircle, ArrowUpCircle, ArrowDownCircle, ChevronDown, ChevronUp, Search } from 'lucide-react';
 
 function AsignarGrados() {
   const [estudiantes, setEstudiantes] = useState([]);
@@ -35,6 +35,17 @@ function AsignarGrados() {
     const base = normalizarTexto(q).trim();
     if (!base) return [];
     return base.split(/\s+/).filter(Boolean);
+  };
+
+  const parseNumero = (nombre) => {
+    const s = String(nombre || '');
+    const m = s.match(/\d+/);
+    return m ? Number(m[0]) : 0;
+  };
+
+  const formatearGrado = (nombre) => {
+    const numero = parseNumero(nombre);
+    return numero ? `${numero}.° Grado` : String(nombre || '');
   };
 
   const coincideConBusqueda = (est, tokens) => {
@@ -210,25 +221,22 @@ function AsignarGrados() {
     ? []
     : estudiantes.filter(e => coincideConBusqueda(e, tokensBusqueda)).slice(0, 8);
 
-  const parseNumero = (nombre) => {
-    const s = String(nombre || '');
-    const m = s.match(/\d+/);
-    return m ? Number(m[0]) : 0;
-  };
+  const gradosOrdenados = [...grados].sort((a, b) => parseNumero(a.nombre) - parseNumero(b.nombre));
 
   const porGrado = {};
 
-  grados.forEach(g => {
+  gradosOrdenados.forEach(g => {
     const n = parseNumero(g.nombre);
     if (n) porGrado[n] = estudiantesFiltrados.filter(e => parseNumero(e.grado) === n);
   });
 
   return (
-    <div className="asignar-grados">
-      <h2>Asignamiento de grado estudiantil</h2>
-      <p>Selecciona estudiantes y asigna su grado (1° a 6°). También puedes promover o bajar.</p>
+    <div className="asignar-grados" data-no-action-modal="true">
+      <h2>Asignación de grado estudiantil</h2>
+      <p>Selecciona estudiantes y asigna su grado o sección. También puedes promover o bajar de grado.</p>
 
-      <div className="search-box">
+      <div className="search-box" role="search">
+        <Search size={18} aria-hidden="true" />
         <input 
           type="text" 
           value={busquedaDni} 
@@ -241,6 +249,7 @@ function AsignarGrados() {
           }}
           placeholder="Buscar por DNI, nombre, apellidos o sección..."
           inputMode="text"
+          aria-label="Buscar por DNI, nombre, apellidos o sección"
         />
       </div>
 
@@ -261,19 +270,32 @@ function AsignarGrados() {
         </div>
       )}
 
-      <div className="actions inline-actions">
-        <button type="button" onClick={() => setModalGradoVisible(true)}>Seleccionar todos por grado</button>
-        <button type="button" onClick={limpiarSeleccion} title="Limpiar selección general">
+      <div className="actions inline-actions selection-actions">
+        <span className="selection-count" role="status" aria-live="polite">
+          <strong>{seleccionados.size}</strong> {seleccionados.size === 1 ? 'seleccionado' : 'seleccionados'}
+        </span>
+        <button type="button" className="select-by-grade" onClick={() => setModalGradoVisible(true)}>
+          Seleccionar todos por grado
+        </button>
+        <button
+          type="button"
+          className="clear-selection"
+          onClick={limpiarSeleccion}
+          title="Limpiar selección"
+          aria-label="Limpiar selección"
+          disabled={seleccionados.size === 0}
+        >
           <XCircle size={18} />
+          <span>Limpiar selección</span>
         </button>
       </div>
 
-      <div className="inline-actions">
+      <div className="inline-actions grade-assignment-actions">
         <label>Grado</label>
         <select value={grado || ''} onChange={e => setGrado(Number(e.target.value) || 0)}>
           <option value="">Selecciona grado</option>
-          {grados.map(g => (
-            <option key={g.id} value={parseNumero(g.nombre)}>{g.nombre}</option>
+          {gradosOrdenados.map(g => (
+            <option key={g.id} value={parseNumero(g.nombre)}>{formatearGrado(g.nombre)}</option>
           ))}
         </select>
         
@@ -286,16 +308,26 @@ function AsignarGrados() {
         </select>
         
         <button type="button" onClick={asignar}>Asignar a seleccionados</button>
-        <button type="button" onClick={promover} title="Promover">
+        <button
+          type="button"
+          onClick={promover}
+          title="Promover de grado a los estudiantes seleccionados"
+          aria-label="Promover de grado a los estudiantes seleccionados"
+        >
           <ArrowUpCircle size={18} />
         </button>
-        <button type="button" onClick={bajar} title="Bajar">
+        <button
+          type="button"
+          onClick={bajar}
+          title="Bajar de grado a los estudiantes seleccionados"
+          aria-label="Bajar de grado a los estudiantes seleccionados"
+        >
           <ArrowDownCircle size={18} />
         </button>
-        {status && <span>{status}</span>}
+        {status && <span role="status">{status}</span>}
       </div>
 
-      {grados.map(gradoObj => {
+      {gradosOrdenados.map(gradoObj => {
         const isHidden = gradosOcultos.has(gradoObj.id);
         return (
           <div key={gradoObj.id}>
@@ -304,7 +336,7 @@ function AsignarGrados() {
   onClick={() => toggleGradoVisibilidad(gradoObj.id)}
 >
   <div className="grado-title">
-    <span>Grado {gradoObj.nombre}</span>
+    <span>{formatearGrado(gradoObj.nombre)}</span>
   </div>
 
   <div className="grado-icon">
@@ -348,7 +380,7 @@ function AsignarGrados() {
                               setStatus(`Promovido: ${e.apellidos} ${e.nombres}`);
                               await cargar();
                             } catch (_) { setStatus('No se pudo promover'); }
-                          }} title="Promover">
+                          }} title={`Promover un grado a ${e.apellidos} ${e.nombres}`} aria-label={`Promover un grado a ${e.apellidos} ${e.nombres}`}>
                             <ArrowUpCircle size={18} />
                           </button>
                           <button type="button" onClick={async () => {
@@ -365,7 +397,7 @@ function AsignarGrados() {
                               setStatus(`Bajado: ${e.apellidos} ${e.nombres}`);
                               await cargar();
                             } catch (_) { setStatus('No se pudo bajar'); }
-                          }} title="Bajar">
+                          }} title={`Bajar un grado a ${e.apellidos} ${e.nombres}`} aria-label={`Bajar un grado a ${e.apellidos} ${e.nombres}`}>
                             <ArrowDownCircle size={18} />
                           </button>
                         </td>
@@ -387,8 +419,8 @@ function AsignarGrados() {
               <label>Grado: </label>
               <select value={gradoModalSel} onChange={e => setGradoModalSel(e.target.value)}>
                 <option value="">Selecciona grado</option>
-                {grados.map(g => (
-                  <option key={g.id} value={parseNumero(g.nombre)}>{g.nombre}</option>
+                {gradosOrdenados.map(g => (
+                  <option key={g.id} value={parseNumero(g.nombre)}>{formatearGrado(g.nombre)}</option>
                 ))}
               </select>
             </div>

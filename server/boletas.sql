@@ -10,7 +10,7 @@ CREATE DATABASE IF NOT EXISTS `boletas`
 USE `boletas`;
 
 -- Tabla: grados (Maestro)
-CREATE TABLE IF NOT EXISTS `grados` (
+CREATE TABLE  IF NOT EXISTS `grados` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `nombre` VARCHAR(50) NOT NULL,
   PRIMARY KEY (`id`),
@@ -63,6 +63,18 @@ CREATE TABLE IF NOT EXISTS `cursos` (
   UNIQUE KEY `uniq_cursos_nombre` (`nombre`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `curso_competencia` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `curso_id` INT UNSIGNED NOT NULL,
+  `nombre` VARCHAR(180) NOT NULL,
+  `orden` TINYINT UNSIGNED NOT NULL,
+  `created_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_curso_competencia_nombre` (`curso_id`, `nombre`),
+  UNIQUE KEY `uniq_curso_competencia_orden` (`curso_id`, `orden`),
+  CONSTRAINT `fk_competencia_curso` FOREIGN KEY (`curso_id`) REFERENCES `cursos`(`id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Tabla: docente_curso
 CREATE TABLE IF NOT EXISTS `docente_curso` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -93,21 +105,55 @@ CREATE TABLE IF NOT EXISTS `curso_grado` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Tabla: curso_actividad
+CREATE TABLE IF NOT EXISTS `periodo_escolar` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `anio` SMALLINT UNSIGNED NOT NULL,
+  `fecha_inicio` DATE NOT NULL,
+  `fecha_fin` DATE NOT NULL,
+  `promedio_minimo` DECIMAL(5,2) NOT NULL DEFAULT 11,
+  `activo` TINYINT(1) NOT NULL DEFAULT 1,
+  `cerrado` TINYINT(1) NOT NULL DEFAULT 0,
+  `created_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_periodo_escolar_anio` (`anio`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `periodo_bimestre` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `periodo_escolar_id` INT UNSIGNED NOT NULL,
+  `numero` TINYINT UNSIGNED NOT NULL,
+  `fecha_inicio` DATE NOT NULL,
+  `fecha_fin` DATE NOT NULL,
+  `activo` TINYINT(1) NOT NULL DEFAULT 1,
+  `cerrado` TINYINT(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_periodo_escolar_bimestre` (`periodo_escolar_id`, `numero`),
+  CONSTRAINT `fk_bimestre_periodo_escolar` FOREIGN KEY (`periodo_escolar_id`) REFERENCES `periodo_escolar`(`id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `curso_actividad` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `curso_id` INT UNSIGNED NOT NULL,
   `grado_id` INT UNSIGNED NOT NULL,
   `seccion_id` INT UNSIGNED NULL,
+  `periodo_escolar_id` INT UNSIGNED NULL,
+  `competencia_id` INT UNSIGNED NULL,
   `nombre` VARCHAR(120) NOT NULL,
   `orden` INT UNSIGNED NOT NULL DEFAULT 1,
+  `tipo` VARCHAR(20) NOT NULL DEFAULT 'actividad',
+  `bimestre` TINYINT UNSIGNED NULL,
   `created_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_ca_curso` (`curso_id`),
   KEY `idx_ca_grado` (`grado_id`),
   KEY `idx_ca_seccion` (`seccion_id`),
+  KEY `idx_ca_periodo_escolar` (`periodo_escolar_id`),
+  KEY `idx_ca_competencia` (`competencia_id`),
   CONSTRAINT `fk_ca_curso` FOREIGN KEY (`curso_id`) REFERENCES `cursos`(`id`) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT `fk_ca_grado` FOREIGN KEY (`grado_id`) REFERENCES `grados`(`id`) ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT `fk_ca_seccion` FOREIGN KEY (`seccion_id`) REFERENCES `secciones`(`id`) ON DELETE SET NULL ON UPDATE CASCADE
+  CONSTRAINT `fk_ca_seccion` FOREIGN KEY (`seccion_id`) REFERENCES `secciones`(`id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_curso_actividad_periodo` FOREIGN KEY (`periodo_escolar_id`) REFERENCES `periodo_escolar`(`id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_ca_competencia` FOREIGN KEY (`competencia_id`) REFERENCES `curso_competencia`(`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Tabla: actividad_nota

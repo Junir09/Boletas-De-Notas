@@ -1,135 +1,239 @@
-/* =====================================================
-   ALUMNOS – CURSOS (ESTILOS AISLADOS)
-   ===================================================== */
-
 .alumno-cursos {
   display: flex;
+  width: 100%;
+  max-width: 1440px;
   flex-direction: column;
-  gap: 14px;
+  margin: 0 auto;
+  color: #17243b;
 }
 
-/* ---------- TÍTULOS ---------- */
-.alumno-cursos > h1 {
+.cursos-heading {
+  margin-bottom: 30px;
+}
+
+.cursos-heading h1 {
+  margin: 0 0 8px;
+  color: #17243b;
   font-size: 1.85rem;
-  font-weight: 800;
-  color: var(--color-principal);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+.cursos-heading p {
   margin: 0;
+  color: #718097;
+  font-size: 0.9rem;
 }
 
-.alumno-cursos > h2 {
-  font-size: 1.2rem;
-  font-weight: 700;
-  color: var(--color-text-strong);
-  margin: 0 0 12px 0;
+.cursos-section-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
 }
 
-/* ---------- BLOQUE DOCENTE ---------- */
-.alumno-cursos > div > div {
-  margin-bottom: 22px;
+.cursos-section-heading h2 {
+  margin: 0 0 5px;
+  color: #25344d;
+  font-size: 1.03rem;
+  font-weight: 650;
 }
 
-.alumno-cursos > div > div > h3 {
-  font-size: 0.95rem;
-  font-weight: 700;
-  color: var(--color-text-label);
-  margin-bottom: 10px;
+.cursos-section-heading p {
+  margin: 0;
+  color: #8a96a9;
+  font-size: 0.78rem;
 }
 
-/* ---------- GRID ---------- */
-.alumno-cursos .cursos-grid {
-  margin-top: 6px;
-}
-
-/* ---------- TARJETA CURSO (MEJORA REAL) ---------- */
-.alumno-cursos .curso-card {
-  position: relative;
-  padding-top: 20px;
-}
-
-/* línea superior decorativa */
-.alumno-cursos .curso-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: linear-gradient(
-    90deg,
-    var(--color-accent),
-    var(--color-principal)
-  );
-  opacity: 0.9;
-}
-
-/* hover profesional */
-.alumno-cursos .curso-card:hover {
-  transform: translateY(-4px) scale(1.01);
-}
-
-/* ---------- TEXTO ---------- */
-.alumno-cursos .curso-card h3 {
-  font-size: 1.05rem;
-  font-weight: 700;
-}
-
-.alumno-cursos .curso-card p {
-  font-size: 0.85rem;
-  color: var(--color-text-muted);
-}
-
-/* ---------- INDICADOR ACCIÓN ---------- */
-.alumno-cursos .curso-card::after {
-  content: 'Ver boleta →';
-  position: absolute;
-  bottom: 12px;
-  right: 14px;
-  font-size: 0.75rem;
+.cursos-count {
+  padding: 6px 10px;
+  border: 1px solid #e2e8f1;
+  border-radius: 999px;
+  color: #60708a;
+  background: #fff;
+  font-size: 0.72rem;
   font-weight: 600;
-  color: var(--color-accent);
-  opacity: 0;
-  transform: translateX(-6px);
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  white-space: nowrap;
 }
 
-.alumno-cursos .curso-card:hover::after {
-  opacity: 1;
-  transform: translateX(0);
+.cursos-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
 }
 
-/* ---------- ESTADO SIN CURSOS ---------- */
-.alumno-cursos p {
+.curso-card {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 214px;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid #e3e9f2;
+  border-radius: 15px;
+  color: #24334c;
+  background: #fff;
+  box-shadow: 0 5px 16px rgba(20, 38, 70, 0.045);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.curso-card:hover {
+  transform: translateY(-3px);
+  border-color: #cbd8ef;
+  box-shadow: 0 11px 26px rgba(20, 38, 70, 0.095);
+}
+
+.curso-card:focus-visible {
+  outline: 3px solid rgba(56, 103, 232, 0.32);
+  outline-offset: 3px;
+}
+
+.curso-card-accent {
+  display: block;
+  height: 5px;
+  flex: 0 0 auto;
+  background: linear-gradient(90deg, #3867e8, #7898f2);
+}
+
+.curso-card:nth-child(6n + 2) .curso-card-accent {
+  background: linear-gradient(90deg, #159b91, #65c6b7);
+}
+
+.curso-card:nth-child(6n + 3) .curso-card-accent {
+  background: linear-gradient(90deg, #8858d8, #b398f1);
+}
+
+.curso-card:nth-child(6n + 4) .curso-card-accent {
+  background: linear-gradient(90deg, #d48637, #eab96d);
+}
+
+.curso-card:nth-child(6n + 5) .curso-card-accent {
+  background: linear-gradient(90deg, #d75c75, #ef9aa2);
+}
+
+.curso-card:nth-child(6n + 6) .curso-card-accent {
+  background: linear-gradient(90deg, #4f789e, #8cb4d3);
+}
+
+.curso-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 18px 18px 15px;
+}
+
+.curso-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.curso-card-kicker {
+  color: #98a3b5;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+}
+
+.curso-grade-badge {
+  padding: 5px 9px;
+  border: 1px solid #e5eaf2;
+  border-radius: 999px;
+  color: #566984;
+  background: #f7f9fc;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.curso-card-title {
+  display: block;
+  margin-top: 15px;
+  color: #25344d;
+  font-size: 1.16rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+}
+
+.curso-teacher {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 13px;
+  color: #718097;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.curso-teacher svg {
+  flex: 0 0 auto;
+  color: #8897ad;
+}
+
+.curso-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid #edf0f5;
+  color: #4164bd;
+  font-size: 0.74rem;
+  font-weight: 600;
+  transition: color 150ms ease, background 150ms ease;
+}
+
+.curso-card:hover .curso-card-footer {
+  color: #2e56b3;
+  background: #f8faff;
+}
+
+.cursos-empty-state {
+  padding: 38px 24px;
+  border: 1px dashed #d8e0ec;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.7);
+  text-align: center;
+}
+
+.cursos-empty-state h3 {
+  margin: 0 0 7px;
+  color: #394963;
   font-size: 0.95rem;
-  color: var(--color-text-muted);
 }
 
-/* ---------- Responsive Móvil ---------- */
-@media (max-width: 768px) {
-  .alumno-cursos > h1 {
-    font-size: 1.5rem;
+.cursos-empty-state p {
+  margin: 0;
+  color: #8290a4;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 1120px) {
+  .cursos-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .alumno-cursos > h2 {
-    font-size: 1rem;
+}
+
+@media (max-width: 760px) {
+  .cursos-heading {
+    margin-bottom: 23px;
   }
-  .alumno-cursos .cursos-grid {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 14px;
-    margin-top: 12px;
+
+  .cursos-heading h1 {
+    font-size: 1.55rem;
   }
-  .alumno-cursos .curso-card {
-    padding: 14px;
-    border-radius: 14px;
+
+  .cursos-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 13px;
   }
-  .alumno-cursos .curso-card h3 {
-    font-size: 1rem;
-  }
-  .alumno-cursos .curso-card p {
-    font-size: 0.8rem;
-  }
-  .alumno-cursos .curso-card::after {
-    bottom: 10px;
-    right: 12px;
-    font-size: 0.7rem;
+
+  .curso-card {
+    min-height: 198px;
   }
 }

@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import '../assets/css/admin/lista-estudiantes.css';
 import { api } from '../api';
-import { Trash2, Edit, Save, X, AlertTriangle, Check, Info } from 'lucide-react';
+import { Trash2, Edit, Save, X, AlertTriangle, Check, Search } from 'lucide-react';
 
-function ListaEstudiantes() {
+function ListaEstudiantes({ onRegister }) {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -22,6 +22,7 @@ function ListaEstudiantes() {
   const [secciones, setSecciones] = useState([]);
   const [filtroGrado, setFiltroGrado] = useState('');
   const [filtroSeccion, setFiltroSeccion] = useState('');
+  const [busqueda, setBusqueda] = useState('');
 
   // Edición
   const [editingDni, setEditingDni] = useState('');
@@ -71,20 +72,30 @@ function ListaEstudiantes() {
   };
 
   // Filtrado local
+  const normalizarTexto = (value) => String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  const textoBusqueda = normalizarTexto(busqueda.trim());
   const filteredData = data.filter(e => {
     if (filtroGrado && String(e.grado) !== String(filtroGrado)) return false;
     if (filtroSeccion && e.seccion !== filtroSeccion) return false;
+    if (textoBusqueda) {
+      const datosEstudiante = normalizarTexto([e.dni, e.apellidos, e.nombres].filter(Boolean).join(' '));
+      if (!datosEstudiante.includes(textoBusqueda)) return false;
+    }
     return true;
   });
 
   // Eliminar un estudiante
-  const handleDelete = (dni) => {
+  const handleDelete = (student) => {
+    const nombre = `${student.apellidos || ''} ${student.nombres || ''}`.trim();
     setModal({
       open: true,
       type: 'confirm',
-      title: '¿Eliminar estudiante?',
-      message: '¿Estás seguro de que deseas eliminar este estudiante? Esta acción no se puede deshacer.',
-      onConfirm: () => executeDelete(dni)
+      title: 'Confirmar eliminación',
+      message: `¿Deseas eliminar a ${nombre || `DNI ${student.dni}`}? Esta acción no se puede deshacer.`,
+      onConfirm: () => executeDelete(student.dni)
     });
   };
 
@@ -246,32 +257,57 @@ function ListaEstudiantes() {
   };
 
   return (
-    <div className="lista-estudiantes">
-      <h2>Lista de estudiantes</h2>
+    <div className="lista-estudiantes" data-no-action-modal="true">
+      <header className="student-list-heading">
+        <h2>Lista de estudiantes</h2>
+      </header>
       
       {/* Barra de herramientas / Filtros */}
       <div className="toolbar">
         <div className="filters">
-          <select value={filtroGrado} onChange={e => setFiltroGrado(e.target.value)}>
+          <label className="search-field">
+            <Search size={17} aria-hidden="true" />
+            <input
+              type="search"
+              value={busqueda}
+              onChange={(event) => setBusqueda(event.target.value)}
+              placeholder="Buscar por DNI o nombre"
+              aria-label="Buscar por DNI o nombre"
+            />
+          </label>
+          <select
+            value={filtroGrado}
+            onChange={event => setFiltroGrado(event.target.value)}
+            aria-label="Filtrar por grado"
+          >
             <option value="">Todos los grados</option>
             {grados.map(g => (
               <option key={g.id} value={g.nombre}>{g.nombre}</option>
             ))}
           </select>
-          <select value={filtroSeccion} onChange={e => setFiltroSeccion(e.target.value)}>
+          <select
+            value={filtroSeccion}
+            onChange={event => setFiltroSeccion(event.target.value)}
+            aria-label="Filtrar por sección"
+          >
             <option value="">Todas las secciones</option>
             {secciones.map(s => (
               <option key={s.id} value={s.nombre}>{s.nombre}</option>
             ))}
           </select>
         </div>
-        
-        {(filtroGrado || filtroSeccion) && (
-          <button className="btn-bulk-delete" onClick={handleBulkDelete} title="Eliminar estudiantes filtrados">
-            <Trash2 size={16} style={{ marginRight: 6 }} />
-            Eliminar Filtrados
+        <div className="toolbar-actions">
+          {(filtroGrado || filtroSeccion) && !textoBusqueda && (
+            <button className="btn-bulk-delete" onClick={handleBulkDelete} title="Eliminar estudiantes del grado o sección seleccionados">
+              <Trash2 size={16} aria-hidden="true" />
+              Eliminar filtrados
+            </button>
+          )}
+          <button className="btn-register-student" onClick={onRegister}>
+            <span aria-hidden="true">+</span>
+            Registrar estudiante
           </button>
-        )}
+        </div>
       </div>
 
       {loading && <p>Cargando...</p>}
@@ -385,7 +421,7 @@ function ListaEstudiantes() {
                             <button className="btn-icon btn-edit" onClick={() => handleEdit(e)} title="Editar">
                               <Edit size={18} />
                             </button>
-                            <button className="btn-icon btn-delete" onClick={() => handleDelete(e.dni)} title="Eliminar">
+                            <button className="btn-icon btn-delete" onClick={() => handleDelete(e)} title="Eliminar" aria-label={`Eliminar a ${e.apellidos} ${e.nombres}`}>
                               <Trash2 size={18} />
                             </button>
                           </>
@@ -397,7 +433,7 @@ function ListaEstudiantes() {
               })}
               {filteredData.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="empty-state">No hay estudiantes que coincidan con el filtro.</td>
+                  <td colSpan={6} className="empty-state">No hay estudiantes que coincidan con los filtros de búsqueda.</td>
                 </tr>
               )}
             </tbody>
@@ -408,18 +444,24 @@ function ListaEstudiantes() {
       {/* MODAL */}
       {modal.open && (
         <div className="lista-estudiantes-modal-overlay">
-          <div className="lista-estudiantes-modal-card">
+          <div
+            className="lista-estudiantes-modal-card"
+            role={modal.type === 'confirm' ? 'alertdialog' : 'dialog'}
+            aria-modal="true"
+            aria-labelledby="student-modal-title"
+            aria-describedby="student-modal-message"
+          >
             <div className={`lista-estudiantes-modal-icon ${modal.type}`}>
               {modal.type === 'success' && <Check size={32} />}
               {(modal.type === 'error' || modal.type === 'confirm') && <AlertTriangle size={32} />}
             </div>
-            <h3>{modal.title}</h3>
-            <p>{modal.message}</p>
+            <h3 id="student-modal-title">{modal.title}</h3>
+            <p id="student-modal-message">{modal.message}</p>
             <div className="lista-estudiantes-modal-actions">
               {modal.type === 'confirm' ? (
                 <>
                   <button className="btn-secondary" onClick={() => setModal(prev => ({ ...prev, open: false }))}>Cancelar</button>
-                  <button className="btn-danger" onClick={modal.onConfirm}>Confirmar</button>
+                  <button className="btn-danger" onClick={modal.onConfirm}>Eliminar</button>
                 </>
               ) : (
                 <button className="btn-primary" onClick={modal.onConfirm}>Aceptar</button>

@@ -1,99 +1,247 @@
-/****************************************************
- * GRID DE CURSOS
-****************************************************/
-.cursos-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 24px;
-  margin-top: 24px;
-}
-
-/****************************************************
- * CARD CURSO
-****************************************************/
-.curso-card {
-  background: var(--color-card-bg);
-  border: 1px solid var(--color-border);
-  border-radius: 16px;
-  padding: 20px;
-  box-shadow: var(--shadow-weak);
+.docente-cursos {
   display: flex;
+  width: 100%;
+  max-width: 1440px;
   flex-direction: column;
-  gap: 10px;
-  transition: transform 0.25s ease, box-shadow 0.25s ease;
+  margin: 0 auto;
+  color: #17243b;
 }
 
-.curso-card:hover {
-  transform: translateY(-6px);
-  box-shadow: var(--shadow-strong);
+.docente-cursos-heading {
+  margin-bottom: 30px;
 }
 
-.curso-card h3 {
-  margin: 0;
-  font-size: 1.25rem;
+.docente-cursos-heading h1 {
+  margin: 0 0 8px;
+  color: #17243b;
+  font-size: 1.85rem;
   font-weight: 700;
-  color: var(--color-principal);
+  letter-spacing: -0.035em;
 }
 
-.curso-card p {
+.docente-cursos-heading p {
   margin: 0;
+  color: #718097;
   font-size: 0.9rem;
-  color: var(--color-text-muted);
-  line-height: 1.4;
 }
 
-/****************************************************
- * BADGE PRINCIPAL (ALUMNOS)
-****************************************************/
-.curso-card .badge {
-  align-self: flex-start;
-  background: linear-gradient(
-    135deg,
-    var(--color-accent),
-    var(--color-accent-hover)
-  );
-  color: var(--color-white);
-  border: none;
-  padding: 6px 14px;
+.docente-cursos-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.docente-cursos-section-heading h2 {
+  margin: 0;
+  color: #25344d;
+  font-size: 1.03rem;
+  font-weight: 650;
+}
+
+.docente-cursos-count {
+  padding: 6px 10px;
+  border: 1px solid #e2e8f1;
   border-radius: 999px;
-  font-size: 0.8rem;
+  color: #60708a;
+  background: #fff;
+  font-size: 0.72rem;
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.docente-cursos-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.docente-curso-card {
+  display: flex;
+  min-width: 0;
+  min-height: 250px;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #e3e9f2;
+  border-radius: 15px;
+  background: #fff;
+  box-shadow: 0 5px 16px rgba(20, 38, 70, 0.045);
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.docente-curso-card:hover {
+  transform: translateY(-3px);
+  border-color: #cbd8ef;
+  box-shadow: 0 11px 26px rgba(20, 38, 70, 0.095);
+}
+
+.docente-curso-accent {
+  display: block;
+  height: 5px;
+  flex: 0 0 auto;
+  background: linear-gradient(90deg, #3867e8, #7898f2);
+}
+
+.docente-curso-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 18px;
+}
+
+.docente-curso-kicker {
+  color: #98a3b5;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+}
+
+.docente-curso-body h3 {
+  margin: 12px 0 0;
+  color: #25344d;
+  font-size: 1.16rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+}
+
+.docente-curso-description {
+  margin: 8px 0 0;
+  color: #718097;
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.docente-students-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 15px;
+  padding: 7px 10px;
+  border: 1px solid #e2e9f4;
+  border-radius: 999px;
+  color: #526681;
+  background: #f5f8fd;
   cursor: pointer;
-  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.35);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  font-size: 0.72rem;
+  font-weight: 600;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
 }
 
-.curso-card .badge:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 10px 22px rgba(37, 99, 235, 0.45);
+.docente-students-badge:hover {
+  border-color: #c9d8f3;
+  color: #3659a7;
+  background: #edf3ff;
 }
 
-/****************************************************
- * ACCIONES INLINE (GRADO / SECCIÓN)
-****************************************************/
-.inline-actions {
+.docente-students-badge svg {
+  color: #6b83b6;
+}
+
+.docente-sections {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 7px;
+  margin-top: 13px;
 }
 
-.inline-actions .badge {
-  background: var(--color-fondo-alt);
-  color: var(--color-text);
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  padding: 6px 12px;
-  font-size: 0.75rem;
+.docente-section-chip {
+  padding: 6px 9px;
+  border: 1px solid #e5eaf2;
+  border-radius: 8px;
+  color: #566984;
+  background: #fafbfd;
+  cursor: pointer;
+  font-size: 0.68rem;
   font-weight: 600;
-  box-shadow: 0 4px 10px rgba(0,0,0,0.12);
-  transition: all 0.2s ease;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
 }
 
-.inline-actions .badge:hover {
-  background: var(--color-accent);
-  color: var(--color-white);
-  border-color: var(--color-accent);
-  transform: translateY(-1px);
+.docente-section-chip:hover {
+  border-color: #cbd8ef;
+  color: #3659a7;
+  background: #f1f5ff;
+}
+
+.docente-students-badge:focus-visible,
+.docente-section-chip:focus-visible,
+.docente-curso-footer:focus-visible {
+  outline: 3px solid rgba(56, 103, 232, 0.3);
+  outline-offset: 2px;
+}
+
+.docente-curso-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding: 12px 18px;
+  border: 0;
+  border-top: 1px solid #edf0f5;
+  color: #4164bd;
+  background: #fff;
+  cursor: pointer;
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-align: left;
+  transition: color 150ms ease, background 150ms ease;
+}
+
+.docente-content .docente-curso-footer {
+  border: 0 !important;
+  border-top: 1px solid #edf0f5 !important;
+  border-radius: 0 !important;
+  background: #fff !important;
+  box-shadow: none !important;
+  color: #4164bd !important;
+}
+
+.docente-curso-footer:hover:not(:disabled) {
+  color: #2e56b3;
+  background: #f8faff;
+}
+
+.docente-content .docente-curso-footer:hover:not(:disabled) {
+  border-color: #edf0f5 !important;
+  background: #f8faff !important;
+  color: #2e56b3 !important;
+}
+
+.docente-curso-footer:disabled {
+  color: #a4afbf;
+  cursor: not-allowed;
+}
+
+.docente-content .docente-curso-footer:disabled {
+  background: #fff !important;
+  color: #a4afbf !important;
+}
+
+.docente-cursos-status,
+.docente-cursos-empty {
+  color: #8290a4;
+  font-size: 0.82rem;
+}
+
+.docente-cursos-empty {
+  padding: 38px 24px;
+  border: 1px dashed #d8e0ec;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.7);
+  text-align: center;
+}
+
+.docente-cursos-empty h3 {
+  margin: 0 0 7px;
+  color: #394963;
+  font-size: 0.95rem;
+}
+
+.docente-cursos-empty p {
+  margin: 0;
 }
 
 /****************************************************
@@ -271,31 +419,30 @@
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-/* ---------- Responsive Móvil ---------- */
-@media (max-width: 768px) {
-  .cursos-grid {
-    grid-template-columns: 1fr;
-    gap: 16px;
+@media (max-width: 1120px) {
+  .docente-cursos-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .curso-card {
-    padding: 16px;
+}
+
+@media (max-width: 760px) {
+  .docente-cursos-heading {
+    margin-bottom: 23px;
   }
-  .curso-card h3 {
-    font-size: 1.05rem;
+
+  .docente-cursos-heading h1 {
+    font-size: 1.55rem;
   }
-  .curso-card p {
-    font-size: 0.85rem;
+
+  .docente-cursos-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 13px;
   }
-  .inline-actions {
-    gap: 10px;
+
+  .docente-curso-card {
+    min-height: 220px;
   }
-  .inline-actions .badge {
-    width: 100%;
-    text-align: center;
-    padding: 8px 12px;
-    border-radius: 12px;
-    font-size: 0.85rem;
-  }
+
   .modal-card {
     width: min(900px, 96vw);
     max-height: 80vh;

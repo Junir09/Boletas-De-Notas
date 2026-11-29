@@ -14,6 +14,99 @@
   flex-wrap: wrap;
 }
 
+.bimestre-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.bimestre-controls label {
+  color: var(--color-text-label);
+  font-weight: 700;
+}
+
+.bimestre-controls select {
+  padding: 9px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-card-bg);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.competency-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+
+.competency-controls label {
+  color: var(--color-text-label);
+  font-weight: 700;
+}
+
+.competency-controls select {
+  max-width: min(100%, 520px);
+  padding: 9px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-card-bg);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.competency-controls span {
+  color: var(--color-danger);
+  font-size: 0.88rem;
+}
+
+.competency-column {
+  display: block;
+  max-width: 180px;
+  margin-top: 5px;
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-transform: none;
+  white-space: normal;
+}
+
+.bimestre-status,
+.annual-average-status {
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.bimestre-lock-status {
+  color: var(--color-success);
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.bimestre-lock-status.is-locked {
+  color: var(--color-danger);
+}
+
+.bimestre-locked-message {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  border-radius: 9px;
+  background: rgba(239, 68, 68, 0.07);
+  color: var(--color-danger);
+  font-size: 0.9rem;
+}
+
+.annual-average-status {
+  margin: 12px 0 0;
+  color: var(--color-principal);
+}
+
 /* ---------- BOTONES ---------- */
 .notas-form button {
   background: var(--color-principal);
@@ -34,6 +127,12 @@
 
 .notas-form button:active {
   transform: scale(0.97);
+}
+
+.notas-form button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+  box-shadow: none;
 }
 
 /* ---------- TABLA ---------- */
@@ -306,6 +405,14 @@
   transform: scale(1.03);
 }
 
+.nota-input.nota-aprobada {
+  color: var(--color-success);
+}
+
+.nota-input.nota-desaprobada {
+  color: var(--color-danger);
+}
+
 /* ---------- MODAL OVERLAY ---------- */
 .modal-overlay {
   position: fixed;
@@ -474,6 +581,13 @@
     align-items: stretch;
     gap: 10px;
   }
+  .bimestre-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .bimestre-controls select {
+    width: 100%;
+  }
   .notas-form select,
   .notas-form button {
     width: 100%;
@@ -497,5 +611,453 @@
   .modal-card {
     width: min(900px, 96vw);
     max-height: 80vh;
+  }
+}
+
+.docente-layout .notas-page {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  color: #17243b;
+}
+
+.notas-page-header {
+  margin-bottom: 25px;
+}
+
+.docente-layout .notas-page-header h1 {
+  margin: 0 0 6px;
+  color: #17243b;
+  font-size: 1.75rem;
+  letter-spacing: -0.035em;
+}
+
+.docente-layout .notas-form {
+  margin-top: 0;
+}
+
+.notas-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(330px, 1.25fr) minmax(230px, 1fr) minmax(220px, 0.9fr);
+  gap: 13px;
+  padding: 16px;
+  border: 1px solid #e3e9f2;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 5px 16px rgba(20, 38, 70, 0.04);
+}
+
+.notas-filter-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.notas-filter-field > label {
+  margin: 0;
+  color: #42526b;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.docente-layout .notas-filter-field select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 41px;
+  padding: 9px 35px 9px 11px;
+  border: 1px solid #dfe5ee;
+  border-radius: 9px;
+  color: #34445e;
+  background-color: #fff;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+
+.docente-layout .notas-filter-field select:focus {
+  border-color: #7798ec;
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(56, 103, 232, 0.12);
+}
+
+.docente-layout .notas-filter-field select:disabled {
+  color: #8e9aae;
+  background: #f5f7fa;
+  cursor: not-allowed;
+}
+
+.notas-filter-field.bimestre-controls,
+.notas-filter-field.competency-controls,
+.notas-filter-field.activity-controls {
+  align-items: stretch;
+  flex-wrap: nowrap;
+  gap: 7px;
+  margin: 0;
+}
+
+.bimestre-filter-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.docente-layout .bimestre-filter-row select {
+  flex: 1 1 115px;
+  width: auto;
+  min-width: 115px;
+}
+
+.docente-layout .bimestre-status,
+.docente-layout .bimestre-lock-status {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 9px;
+  border: 1px solid #dcefe5;
+  border-radius: 999px;
+  color: #31805b;
+  background: #f0faf4;
+  font-size: 0.67rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.docente-layout .bimestre-status {
+  border-color: #e2e8f1;
+  color: #60708a;
+  background: #f7f9fc;
+}
+
+.docente-layout .bimestre-lock-status.is-locked {
+  border-color: #f3d9dc;
+  color: #a64854;
+  background: #fff5f5;
+}
+
+.competency-empty-message {
+  color: #a64854;
+  font-size: 0.7rem;
+  line-height: 1.35;
+}
+
+.docente-layout .bimestre-locked-message {
+  margin: 12px 0 0;
+  padding: 10px 13px;
+  border-color: #f3d9dc;
+  color: #a64854;
+  background: #fff6f6;
+  font-size: 0.78rem;
+}
+
+.notas-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 15px;
+}
+
+.notas-actions-group {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.notas-actions-right {
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+.docente-layout .notas-form .notas-action-button {
+  display: inline-flex;
+  width: auto;
+  min-height: 39px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: none;
+  transition: color 150ms ease, background 150ms ease, border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+
+.docente-layout .notas-form .notas-action-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 11px rgba(30, 50, 85, 0.1);
+}
+
+.docente-layout .notas-form .notas-action-button:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.docente-layout .notas-form .notas-action-secondary,
+.docente-layout .notas-form .notas-action-calculate {
+  border-color: #e0e6ef;
+  color: #4a5d79;
+  background: #fff;
+}
+
+.docente-layout .notas-form .notas-action-secondary:hover:not(:disabled),
+.docente-layout .notas-form .notas-action-calculate:hover:not(:disabled) {
+  border-color: #cbd8ef;
+  color: #3659a7;
+  background: #f7f9ff;
+}
+
+.docente-layout .notas-form .notas-action-danger {
+  border-color: #f1dfe1;
+  color: #a64854;
+  background: #fff8f8;
+}
+
+.docente-layout .notas-form .notas-action-danger:hover:not(:disabled) {
+  border-color: #e9c5ca;
+  color: #943b47;
+  background: #fff0f1;
+}
+
+.docente-layout .notas-form .notas-action-primary {
+  border-color: #3867e8;
+  color: #fff;
+  background: #3867e8;
+  box-shadow: 0 5px 12px rgba(56, 103, 232, 0.18);
+}
+
+.docente-layout .notas-form .notas-action-primary:hover:not(:disabled) {
+  border-color: #2e59d0;
+  color: #fff;
+  background: #2e59d0;
+  box-shadow: 0 7px 16px rgba(56, 103, 232, 0.24);
+}
+
+.docente-layout .notas-form .notas-action-button:disabled {
+  border-color: #e8ebf0;
+  color: #a4adba;
+  background: #f5f6f8;
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.docente-layout .annual-average-status {
+  margin: 12px 0 0;
+  color: #526681;
+  font-size: 0.78rem;
+}
+
+.docente-layout .notas-table {
+  margin: 18px 0 0;
+  border-color: #e3e9f2;
+  border-radius: 13px;
+  box-shadow: 0 5px 16px rgba(20, 38, 70, 0.04);
+}
+
+.notas-table .notas-grade-table {
+  width: max-content;
+  min-width: 100%;
+  table-layout: fixed;
+}
+
+.notas-table .notas-grade-table th,
+.notas-table .notas-grade-table td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.notas-table .notas-grade-table .sticky-col-1 {
+  left: 0;
+  width: 100px;
+  min-width: 100px;
+  max-width: 100px;
+  z-index: 6;
+  overflow: hidden;
+  background: #fff;
+  white-space: nowrap;
+}
+
+.notas-table .notas-grade-table thead th.sticky-col-1 {
+  z-index: 8;
+  background: #fff;
+}
+
+.notas-table .notas-grade-table thead th:nth-child(2),
+.notas-table .notas-grade-table tbody td:nth-child(2) {
+  width: 155px;
+  min-width: 155px;
+  max-width: 155px;
+}
+
+.notas-table .notas-grade-table thead th:nth-child(3),
+.notas-table .notas-grade-table tbody td:nth-child(3) {
+  width: 155px;
+  min-width: 155px;
+  max-width: 155px;
+}
+
+.notas-table .notas-grade-table thead th:nth-child(n + 4),
+.notas-table .notas-grade-table tbody td:nth-child(n + 4) {
+  width: 125px;
+  min-width: 125px;
+  max-width: 125px;
+  text-align: center;
+}
+
+.notas-table .notas-grade-table thead th:nth-child(n + 4) {
+  vertical-align: top;
+  padding: 12px 9px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.activity-number {
+  display: block;
+  margin-bottom: 4px;
+  color: #4164bd;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.activity-name {
+  display: block;
+  color: #34445e;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.notas-table .competency-column {
+  max-width: none;
+  margin-top: 5px;
+  color: #8995a8;
+  font-size: 0.65rem;
+  font-weight: 500;
+  line-height: 1.35;
+  text-transform: none;
+}
+
+.docente-layout .notas-table .nota-input {
+  box-sizing: border-box;
+  width: 66px;
+  height: 36px;
+  max-width: 100%;
+  padding: 6px 5px;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  color: #34445e;
+  background: #fff;
+  font-family: inherit;
+  font-size: 0.83rem;
+  font-weight: 600;
+  transition: border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
+}
+
+.docente-layout .notas-table .nota-input:focus {
+  transform: none;
+  border-color: #6f91e8;
+  outline: 0;
+  background: #f9fbff;
+  box-shadow: 0 0 0 3px rgba(56, 103, 232, 0.13);
+}
+
+.docente-layout .notas-table .nota-input.nota-editada:not(:disabled) {
+  border-color: #9ab2ef;
+  background: #f5f8ff;
+}
+
+.docente-layout .notas-table .nota-input.nota-aprobada {
+  color: #16835d;
+}
+
+.docente-layout .notas-table .nota-input.nota-desaprobada {
+  color: #c34e5e;
+}
+
+@media (max-width: 1160px) {
+  .notas-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .notas-filter-field.bimestre-controls {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 760px) {
+  .docente-layout .notas-page-header h1 {
+    font-size: 1.55rem;
+  }
+
+  .notas-filter-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 13px;
+  }
+
+  .notas-filter-field.bimestre-controls {
+    grid-column: auto;
+  }
+
+  .bimestre-filter-row {
+    align-items: stretch;
+  }
+
+  .docente-layout .bimestre-filter-row select {
+    flex-basis: 100%;
+  }
+
+  .notas-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .notas-actions-group {
+    width: 100%;
+  }
+
+  .notas-actions-right {
+    margin-left: 0;
+  }
+
+  .docente-layout .notas-form .notas-action-button {
+    flex: 1 1 auto;
+    width: auto;
+    padding: 8px 9px;
+    font-size: 0.71rem;
+  }
+
+  .notas-table .notas-grade-table .sticky-col-1 {
+    width: 86px;
+    min-width: 86px;
+    max-width: 86px;
+  }
+
+  .notas-table .notas-grade-table thead th:nth-child(2),
+  .notas-table .notas-grade-table tbody td:nth-child(2) {
+    width: 130px;
+    min-width: 130px;
+    max-width: 130px;
+  }
+
+  .notas-table .notas-grade-table thead th:nth-child(3),
+  .notas-table .notas-grade-table tbody td:nth-child(3) {
+    width: 130px;
+    min-width: 130px;
+    max-width: 130px;
   }
 }

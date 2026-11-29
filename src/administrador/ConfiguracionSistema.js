@@ -1,15 +1,52 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import '../assets/css/admin/configuracion.css';
 import { api } from '../api';
-import { Edit, Trash2, Eye, EyeOff, ZoomIn, ZoomOut, Check, AlertTriangle } from 'lucide-react';
+import { Edit, Trash2, ZoomIn, ZoomOut, Check, AlertTriangle } from 'lucide-react';
+import { ajustarCalendarioBimestres, crearBimestres } from './calendarioEscolar';
+
+const TITULO_BIENVENIDA_PREDETERMINADO = 'Bienvenido al Sistema de Boletas de Notas';
+const TITULO_BIENVENIDA_ANTERIOR = 'Bienvenidos Al Sistema de Boletas De Notas';
+
+const formatearFecha = (fecha) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(fecha || ''));
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : '';
+};
+
+const convertirFechaIso = (fecha) => {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(fecha || '').trim());
+  if (!match) return null;
+  const [, dia, mes, anio] = match;
+  const date = new Date(Date.UTC(Number(anio), Number(mes) - 1, Number(dia)));
+  if (
+    date.getUTCFullYear() !== Number(anio)
+    || date.getUTCMonth() !== Number(mes) - 1
+    || date.getUTCDate() !== Number(dia)
+  ) return null;
+  return `${anio}-${mes}-${dia}`;
+};
+
+const normalizarNombreInstitucion = (nombre) => String(nombre || '')
+  .trim()
+  .replace(/^instituto\s+de\s+educaci[oó]n\b/i, 'Instituto de Educación');
 
 function ConfiguracionSistema() {
   const [welcomeTitle, setWelcomeTitle] = useState('');
   const [logoDataUrl, setLogoDataUrl] = useState('');
+  const [institutionName, setInstitutionName] = useState('');
+  const [modularCode, setModularCode] = useState('');
+  const [directorName, setDirectorName] = useState('');
   const [status, setStatus] = useState('');
-  const [adminUser, setAdminUser] = useState('');
-  const [adminPassword, setAdminPassword] = useState('');
-  const [showAdminPass, setShowAdminPass] = useState(false);
+  const [dateDrafts, setDateDrafts] = useState({});
+  const [schoolYears, setSchoolYears] = useState([]);
+  const [selectedYearId, setSelectedYearId] = useState(null);
+  const currentYear = new Date().getFullYear();
+  const [newYearForm, setNewYearForm] = useState({
+    anio: String(currentYear),
+    fecha_inicio: `${currentYear}-01-01`,
+    fecha_fin: `${currentYear}-12-31`,
+    promedio_minimo: '11',
+    bimestres: crearBimestres(`${currentYear}-01-01`, `${currentYear}-12-31`)
+  });
   
   // Grados
   const [grados, setGrados] = useState([]);
@@ -23,39 +60,283 @@ function ConfiguracionSistema() {
   const [editSeccionId, setEditSeccionId] = useState(0);
   const [editSeccionNombre, setEditSeccionNombre] = useState('');
 
-  // Cursos y asignaciones curso-grado-seccion
-  const [cursos, setCursos] = useState([]);
-  const [asignaciones, setAsignaciones] = useState([]);
-  const [selCursoId, setSelCursoId] = useState(0);
-  const [selGradoId, setSelGradoId] = useState(0);
-  const [selSeccionId, setSelSeccionId] = useState(0);
-
   // Modals & Cropper State
   const [modalConfig, setModalConfig] = useState({ type: null, subType: null, id: null });
   const [cropImage, setCropImage] = useState(null);
+  const [cropDimensions, setCropDimensions] = useState(null);
+  const [cropViewportSize, setCropViewportSize] = useState(0);
   const [cropScale, setCropScale] = useState(1);
   const [cropPos, setCropPos] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+  const cropperContainerRef = useRef(null);
 
   useEffect(() => {
     try {
       const cfg = JSON.parse(localStorage.getItem('config') || '{}');
-      setWelcomeTitle(String(cfg.welcomeTitle || 'Bienvenidos Al Sistema de Boletas De Notas'));
+      const configuredTitle = String(cfg.welcomeTitle || '').trim();
+      setWelcomeTitle(
+        configuredTitle && configuredTitle !== TITULO_BIENVENIDA_ANTERIOR
+          ? configuredTitle
+          : TITULO_BIENVENIDA_PREDETERMINADO
+      );
       setLogoDataUrl(String(cfg.logoDataUrl || ''));
-      setAdminUser(String(cfg.adminUser || 'user'));
-      setAdminPassword(String(cfg.adminPassword || 'superuser'));
+      setInstitutionName(normalizarNombreInstitucion(cfg.institutionName || ''));
+      setModularCode(String(cfg.modularCode || ''));
+      setDirectorName(String(cfg.directorName || ''));
     } catch {
-      setWelcomeTitle('Bienvenidos Al Sistema de Boletas De Notas');
+      setWelcomeTitle(TITULO_BIENVENIDA_PREDETERMINADO);
       setLogoDataUrl('');
-      setAdminUser('user');
-      setAdminPassword('superuser');
+      setInstitutionName('');
+      setModularCode('');
+      setDirectorName('');
     }
     cargarGrados();
     cargarSecciones();
-    cargarCursos();
-    cargarAsignaciones();
+    cargarAniosEscolares();
   }, []);
+
+  useEffect(() => {
+    if (modalConfig.type !== 'cropper') return undefined;
+    const medirRecortador = () => {
+      setCropViewportSize(cropperContainerRef.current?.clientWidth || 0);
+    };
+    medirRecortador();
+    window.addEventListener('resize', medirRecortador);
+    return () => window.removeEventListener('resize', medirRecortador);
+  }, [modalConfig.type]);
+
+  const cargarAniosEscolares = async () => {
+    try {
+      const response = await fetch(api('/api/periodos-escolares'));
+      const result = await response.json();
+      if (!response.ok || !result.ok || !Array.isArray(result.data)) {
+        setStatus(result.error || 'No se pudieron cargar los años escolares');
+        return [];
+      }
+      setSchoolYears(result.data);
+      setSelectedYearId((current) => (
+        result.data.some((year) => Number(year.id) === Number(current))
+          ? current
+          : (result.data.find((year) => Boolean(year.activo))?.id || result.data[0]?.id || null)
+      ));
+      return result.data;
+    } catch (error) {
+      setStatus(error.message || 'No se pudieron cargar los años escolares');
+      return [];
+    }
+  };
+
+  const selectedYear = schoolYears.find((year) => Number(year.id) === Number(selectedYearId));
+  const newYearDatesValid = newYearForm.bimestres.length === 4
+    && dateDrafts.newYearStart === undefined
+    && dateDrafts.newYearEnd === undefined;
+
+  const mostrarFecha = (key, fechaIso) => dateDrafts[key] ?? formatearFecha(fechaIso);
+
+  const cambiarBorradorFecha = (key, value, onValidDate) => {
+    setDateDrafts((drafts) => ({ ...drafts, [key]: value }));
+    const fechaIso = convertirFechaIso(value);
+    if (fechaIso) {
+      setDateDrafts((drafts) => {
+        const next = { ...drafts };
+        delete next[key];
+        return next;
+      });
+      onValidDate(fechaIso);
+    }
+  };
+
+  const validarFormatoFechaAlSalir = (key) => {
+    if (dateDrafts[key] !== undefined && !convertirFechaIso(dateDrafts[key])) {
+      setStatus('Ingresa las fechas con el formato DD/MM/YYYY');
+    }
+  };
+
+  const cambiarFechaNuevoAnio = (field, value) => {
+    const updated = { ...newYearForm, [field]: value };
+    try {
+      updated.bimestres = crearBimestres(updated.fecha_inicio, updated.fecha_fin);
+      setStatus('');
+    } catch (error) {
+      updated.bimestres = [];
+      setStatus(error.message || 'Ingresa un rango anual válido');
+    }
+    setNewYearForm(updated);
+  };
+
+  const cambiarAnioNuevo = (value) => {
+    if (/^\d{4}$/.test(value)) {
+      setDateDrafts((drafts) => {
+        const next = { ...drafts };
+        delete next.newYearStart;
+        delete next.newYearEnd;
+        return next;
+      });
+    }
+    setNewYearForm((current) => {
+      if (!/^\d{4}$/.test(value)) return { ...current, anio: value };
+      const start = `${value}-01-01`;
+      const end = `${value}-12-31`;
+      return {
+        ...current,
+        anio: value,
+        fecha_inicio: start,
+        fecha_fin: end,
+        bimestres: crearBimestres(start, end)
+      };
+    });
+  };
+
+  const cambiarFechaBimestre = (numero, field, value) => {
+    if (!selectedYear || selectedYear.cerrado || selectedYear.bimestres.some((period) => Boolean(period.cerrado))) return;
+    try {
+      const adjustedPeriods = ajustarCalendarioBimestres(selectedYear.bimestres, numero, field, value);
+      setDateDrafts((drafts) => Object.keys(drafts).reduce((next, key) => {
+        if (!key.startsWith('period-')) next[key] = drafts[key];
+        return next;
+      }, {}));
+      const bimestres = adjustedPeriods.map((period) => ({
+        ...selectedYear.bimestres.find((current) => Number(current.numero) === Number(period.numero)),
+        ...period
+      }));
+      setSchoolYears((years) => years.map((year) => Number(year.id) === Number(selectedYear.id)
+        ? {
+          ...year,
+          fecha_inicio: bimestres[0].fecha_inicio,
+          fecha_fin: bimestres[3].fecha_fin,
+          bimestres
+        }
+        : year));
+      setStatus('');
+    } catch (error) {
+      setStatus(error.message || 'La fecha no permite conservar los cuatro bimestres');
+    }
+  };
+
+  const guardarAnioEscolar = async () => {
+    if (!selectedYear) return;
+    if (Object.keys(dateDrafts).some((key) => key.startsWith('period-'))) {
+      setStatus('Completa las fechas de los bimestres en formato DD/MM/YYYY antes de guardar');
+      return;
+    }
+    try {
+      const response = await fetch(api(`/api/periodos-escolares/${selectedYear.id}`), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fecha_inicio: selectedYear.bimestres[0].fecha_inicio,
+          fecha_fin: selectedYear.bimestres[3].fecha_fin,
+          promedio_minimo: Number(selectedYear.promedio_minimo),
+          bimestres: selectedYear.bimestres
+        })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        setStatus(result.error || 'No se pudo guardar el año escolar');
+        return;
+      }
+      await cargarAniosEscolares();
+      setStatus('Año escolar actualizado');
+    } catch (error) {
+      setStatus(error.message || 'No se pudo guardar el año escolar');
+    }
+  };
+
+  const crearAnioEscolar = async (event) => {
+    event.preventDefault();
+    if (!newYearDatesValid) {
+      setStatus('Ingresa fechas válidas en formato DD/MM/YYYY para generar los cuatro bimestres');
+      return;
+    }
+    try {
+      const response = await fetch(api('/api/periodos-escolares'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...newYearForm,
+          anio: Number(newYearForm.anio),
+          promedio_minimo: Number(newYearForm.promedio_minimo)
+        })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        setStatus(result.error || 'No se pudo registrar el año escolar');
+        return;
+      }
+      await cargarAniosEscolares();
+      setSelectedYearId(result.id);
+      setStatus('Año escolar registrado y activado');
+    } catch (error) {
+      setStatus(error.message || 'No se pudo registrar el año escolar');
+    }
+  };
+
+  const activarAnioEscolar = async (id) => {
+    try {
+      const response = await fetch(api(`/api/periodos-escolares/${id}/activar`), { method: 'PUT' });
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        setStatus(result.error || 'No se pudo activar el año escolar');
+        return;
+      }
+      await cargarAniosEscolares();
+      setStatus('Año escolar activado');
+    } catch (error) {
+      setStatus(error.message || 'No se pudo activar el año escolar');
+    }
+  };
+
+  const cambiarEstadoBimestre = async (period, active) => {
+    if (!active && !window.confirm(`¿Desactivar el bimestre ${period.numero}? Dejará de estar activo.`)) return;
+    try {
+      const response = await fetch(api(`/api/periodos-escolares/${selectedYear.id}/bimestres/${period.numero}`), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ activo: active })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        setStatus(result.error || 'No se pudo actualizar el bimestre');
+        return;
+      }
+      await cargarAniosEscolares();
+    } catch (error) {
+      setStatus(error.message || 'No se pudo actualizar el bimestre');
+    }
+  };
+
+  const cerrarBimestre = async (period) => {
+    if (!window.confirm(`El cierre del ${period.numero}.° bimestre es permanente. ¿Deseas continuar?`)) return;
+    try {
+      const response = await fetch(api(`/api/periodos-escolares/${selectedYear.id}/bimestres/${period.numero}/cerrar`), { method: 'POST' });
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        setStatus(result.error || 'No se pudo cerrar el bimestre');
+        return;
+      }
+      await cargarAniosEscolares();
+      setStatus(`Bimestre ${period.numero} cerrado permanentemente`);
+    } catch (error) {
+      setStatus(error.message || 'No se pudo cerrar el bimestre');
+    }
+  };
+
+  const cerrarAnioEscolar = async () => {
+    if (!selectedYear || !window.confirm('El cierre del año escolar es permanente. ¿Deseas continuar?')) return;
+    try {
+      const response = await fetch(api(`/api/periodos-escolares/${selectedYear.id}/cerrar`), { method: 'POST' });
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        setStatus(result.error || 'No se pudo cerrar el año escolar');
+        return;
+      }
+      await cargarAniosEscolares();
+      setStatus('Año escolar cerrado permanentemente');
+    } catch (error) {
+      setStatus(error.message || 'No se pudo cerrar el año escolar');
+    }
+  };
 
   const cargarGrados = async () => {
     try {
@@ -73,22 +354,6 @@ function ConfiguracionSistema() {
     } catch (_) {}
   };
 
-  const cargarCursos = async () => {
-    try {
-      const resp = await fetch(api('/api/cursos'));
-      const json = await resp.json();
-      setCursos(json.ok && Array.isArray(json.data) ? json.data : []);
-    } catch (_) {}
-  };
-
-  const cargarAsignaciones = async () => {
-    try {
-      const resp = await fetch(api('/api/curso-grado'));
-      const json = await resp.json();
-      setAsignaciones(json.ok && Array.isArray(json.data) ? json.data : []);
-    } catch (_) {}
-  };
-
   // === CROPPER LOGIC ===
   const onFile = (e) => {
     const file = e.target.files && e.target.files[0];
@@ -96,6 +361,7 @@ function ConfiguracionSistema() {
     const reader = new FileReader();
     reader.onload = () => {
       setCropImage(reader.result);
+      setCropDimensions(null);
       setCropScale(1);
       setCropPos({ x: 0, y: 0 });
       setModalConfig({ type: 'cropper' });
@@ -104,53 +370,82 @@ function ConfiguracionSistema() {
     e.target.value = null; // Reset input
   };
 
-  const handleMouseDown = (e) => {
+  const getCropMovementLimits = (scale = cropScale) => {
+    if (!cropDimensions || !cropViewportSize) return { x: 0, y: 0 };
+    const fitScale = Math.max(
+      cropViewportSize / cropDimensions.width,
+      cropViewportSize / cropDimensions.height
+    );
+    return {
+      x: Math.max(0, (cropDimensions.width * fitScale * scale - cropViewportSize) / 2),
+      y: Math.max(0, (cropDimensions.height * fitScale * scale - cropViewportSize) / 2)
+    };
+  };
+
+  const cambiarZoomRecorte = (value) => {
+    const scale = Math.max(1, Math.min(3, value));
+    const limits = getCropMovementLimits(scale);
+    setCropScale(scale);
+    setCropPos((position) => ({
+      x: Math.max(-limits.x, Math.min(limits.x, position.x)),
+      y: Math.max(-limits.y, Math.min(limits.y, position.y))
+    }));
+  };
+
+  const handlePointerDown = (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
     setIsDragging(true);
     setDragStart({ x: e.clientX - cropPos.x, y: e.clientY - cropPos.y });
   };
 
-  const handleMouseMove = (e) => {
+  const handlePointerMove = (e) => {
     if (!isDragging) return;
+    const limits = getCropMovementLimits();
     setCropPos({
-      x: e.clientX - dragStart.x,
-      y: e.clientY - dragStart.y
+      x: Math.max(-limits.x, Math.min(limits.x, e.clientX - dragStart.x)),
+      y: Math.max(-limits.y, Math.min(limits.y, e.clientY - dragStart.y))
     });
   };
 
-  const handleMouseUp = () => setIsDragging(false);
+  const handlePointerUp = (e) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    setIsDragging(false);
+  };
 
   const saveCrop = () => {
+    if (!cropDimensions || !cropViewportSize) {
+      setStatus('Espera a que la imagen termine de cargar antes de recortarla');
+      return;
+    }
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      setStatus('No se pudo preparar el recorte de la imagen');
+      return;
+    }
     const img = new Image();
-    img.src = cropImage;
-    
-    // Define output size (e.g., 200x200 for logo)
     canvas.width = 200;
     canvas.height = 200;
+    const fitScale = Math.max(
+      cropViewportSize / cropDimensions.width,
+      cropViewportSize / cropDimensions.height
+    );
+    const sourceSize = cropViewportSize / (fitScale * cropScale);
+    const sourceCenterX = cropDimensions.width / 2 - cropPos.x / (fitScale * cropScale);
+    const sourceCenterY = cropDimensions.height / 2 - cropPos.y / (fitScale * cropScale);
+    const sourceX = Math.max(0, Math.min(cropDimensions.width - sourceSize, sourceCenterX - sourceSize / 2));
+    const sourceY = Math.max(0, Math.min(cropDimensions.height - sourceSize, sourceCenterY - sourceSize / 2));
 
-    // The crop view is 300x300 in CSS (example), we need to map the visible area
-    // Simplified crop logic: Draw image with current transform onto the canvas
-    // We need to calculate the relative position of the image center
-    
-    // For simplicity in this context, we'll draw the image centered and scaled
-    // This is a basic approximation of "what you see is what you get" relative to the center
-    
     img.onload = () => {
-        ctx.fillStyle = 'transparent';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        
-        // Translate to center
-        ctx.translate(canvas.width / 2, canvas.height / 2);
-        ctx.scale(cropScale, cropScale);
-        ctx.translate(cropPos.x / cropScale, cropPos.y / cropScale);
-        
-        // Draw image centered
-        ctx.drawImage(img, -img.width / 2, -img.height / 2);
-        
-        setLogoDataUrl(canvas.toDataURL('image/png'));
-        setModalConfig({ type: null });
+      ctx.drawImage(img, sourceX, sourceY, sourceSize, sourceSize, 0, 0, canvas.width, canvas.height);
+      setLogoDataUrl(canvas.toDataURL('image/png'));
+      setModalConfig({ type: null });
     };
+    img.onerror = () => setStatus('No se pudo recortar la imagen seleccionada');
+    img.src = cropImage;
   };
 
   const guardar = () => {
@@ -158,10 +453,12 @@ function ConfiguracionSistema() {
       const cfg = {
         welcomeTitle: welcomeTitle.trim(),
         logoDataUrl: logoDataUrl || '',
-        adminUser: String(adminUser || 'user'),
-        adminPassword: String(adminPassword || 'superuser')
+        institutionName: normalizarNombreInstitucion(institutionName.trim()),
+        modularCode: modularCode.trim(),
+        directorName: directorName.trim()
       };
       localStorage.setItem('config', JSON.stringify(cfg));
+      setInstitutionName(cfg.institutionName);
       setModalConfig({ type: 'save-success' });
     } catch {
       setStatus('Error al guardar');
@@ -300,245 +597,329 @@ function ConfiguracionSistema() {
     } catch (_) { setStatus('No se pudo actualizar'); }
   };
 
-  const crearAsignacionCursoGrado = async () => {
-    const cid = Number(selCursoId || 0);
-    const gid = Number(selGradoId || 0);
-    const sid = Number(selSeccionId || 0) || null;
-    if (!cid || !gid) { setStatus('Selecciona curso y grado'); return; }
-    try {
-      const resp = await fetch(api('/api/curso-grado'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ curso_id: cid, grado_id: gid, seccion_id: sid })
-      });
-      const json = await resp.json();
-      if (!resp.ok || !json.ok) { setStatus(json.error || 'Error al asignar curso'); return; }
-      setSelCursoId(0); setSelGradoId(0); setSelSeccionId(0);
-      await cargarAsignaciones();
-      setStatus('Curso asignado');
-      setTimeout(() => setStatus(''), 1500);
-    } catch (_) { setStatus('No se pudo asignar curso'); }
-  };
-
-  const eliminarAsignacion = async (id) => {
-    const aid = Number(id || 0);
-    if (!aid) return;
-    try {
-      const resp = await fetch(api(`/api/curso-grado/${aid}`), { method: 'DELETE' });
-      const json = await resp.json();
-      if (!resp.ok || !json.ok) { setStatus(json.error || 'Error al eliminar asignación'); return; }
-      await cargarAsignaciones();
-      setStatus('Asignación eliminada');
-      setTimeout(() => setStatus(''), 1500);
-    } catch (_) { setStatus('No se pudo eliminar asignación'); }
-  };
-
   return (
-    <div className="configuracion">
+    <div className="configuracion" data-no-action-modal="true">
       <h2>Configuración del Sistema</h2>
-      <div className="field">
-        <label>Título de bienvenida</label>
-        <input type="text" value={welcomeTitle} onChange={(e) => setWelcomeTitle(e.target.value)} placeholder="Bienvenidos Al Sistema de Boletas De Notas" />
-      </div>
-      <div className="field">
-        <label>Logo</label>
-        <input type="file" accept="image/*" onChange={onFile} />
-        {logoDataUrl && (
-          <div className="logo-preview">
-            <img src={logoDataUrl} alt="Logo" className="logo-img" />
-            <button type="button" onClick={limpiarLogo} className="logo-remove">Quitar logo</button>
+      <section className="system-settings-card config-card">
+        <div className="field">
+          <label htmlFor="welcome-title">Título de bienvenida</label>
+          <input id="welcome-title" type="text" value={welcomeTitle} onChange={(e) => setWelcomeTitle(e.target.value)} placeholder="Bienvenido al Sistema de Boletas de Notas" />
+        </div>
+        <div className="field">
+          <label htmlFor="institution-name">Nombre de la institución educativa</label>
+          <input
+            id="institution-name"
+            type="text"
+            maxLength={160}
+            value={institutionName}
+            onChange={(e) => setInstitutionName(e.target.value)}
+            placeholder="Instituto de Educación..."
+          />
+        </div>
+        <div className="field-row">
+          <div className="field">
+            <label htmlFor="modular-code">Código modular de la IE</label>
+            <input id="modular-code" type="text" maxLength={30} value={modularCode} onChange={(e) => setModularCode(e.target.value)} placeholder="Opcional" />
+          </div>
+          <div className="field">
+            <label htmlFor="director-name">Director/a</label>
+            <input id="director-name" type="text" maxLength={160} value={directorName} onChange={(e) => setDirectorName(e.target.value)} placeholder="Opcional" />
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="institution-logo">Logo</label>
+          <input id="institution-logo" type="file" accept="image/*" onChange={onFile} />
+          {logoDataUrl && (
+            <div className="logo-preview">
+              <img src={logoDataUrl} alt="Logo" className="logo-img" />
+              <button type="button" onClick={limpiarLogo} className="logo-remove">Quitar logo</button>
+            </div>
+          )}
+        </div>
+        <div className="actions actions-space">
+          <button type="button" onClick={guardar}>Guardar configuración</button>
+        </div>
+      </section>
+
+      <section className="school-year-section">
+        <h2>Configuración del año escolar</h2>
+        <p>Registra el año, el rango de fechas y el promedio mínimo aprobatorio. Los cuatro bimestres se distribuyen automáticamente.</p>
+        <form className="school-year-create" onSubmit={crearAnioEscolar}>
+          <div className="field-row">
+            <div className="field">
+              <label htmlFor="school-year">Año</label>
+              <input id="school-year" type="number" min="1000" max="9999" value={newYearForm.anio} onChange={(event) => cambiarAnioNuevo(event.target.value)} required />
+            </div>
+            <div className="field">
+              <label htmlFor="school-year-start">Fecha de inicio</label>
+              <input
+                id="school-year-start"
+                type="text"
+                inputMode="text"
+                placeholder="DD/MM/YYYY"
+                value={mostrarFecha('newYearStart', newYearForm.fecha_inicio)}
+                aria-invalid={dateDrafts.newYearStart !== undefined}
+                onChange={(event) => cambiarBorradorFecha('newYearStart', event.target.value, (fecha) => cambiarFechaNuevoAnio('fecha_inicio', fecha))}
+                onBlur={() => validarFormatoFechaAlSalir('newYearStart')}
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="school-year-end">Fecha final</label>
+              <input
+                id="school-year-end"
+                type="text"
+                inputMode="text"
+                placeholder="DD/MM/YYYY"
+                value={mostrarFecha('newYearEnd', newYearForm.fecha_fin)}
+                aria-invalid={dateDrafts.newYearEnd !== undefined}
+                onChange={(event) => cambiarBorradorFecha('newYearEnd', event.target.value, (fecha) => cambiarFechaNuevoAnio('fecha_fin', fecha))}
+                onBlur={() => validarFormatoFechaAlSalir('newYearEnd')}
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="passing-grade">Promedio mínimo aprobatorio</label>
+              <input id="passing-grade" type="number" min="0" max="20" step="0.01" value={newYearForm.promedio_minimo} onChange={(event) => setNewYearForm((current) => ({ ...current, promedio_minimo: event.target.value }))} required />
+            </div>
+          </div>
+          <div className="school-year-preview">
+            {newYearForm.bimestres.map((period) => (
+              <span key={period.numero}>Bimestre {period.numero}: {formatearFecha(period.fecha_inicio)} – {formatearFecha(period.fecha_fin)}</span>
+            ))}
+          </div>
+          <button type="submit" disabled={!newYearDatesValid}>Registrar y activar año</button>
+        </form>
+
+        {schoolYears.length > 0 && (
+          <div className="field school-year-selector">
+            <label htmlFor="school-year-select">Año registrado</label>
+            <select
+              id="school-year-select"
+              value={selectedYearId || ''}
+              onChange={(event) => {
+                setSelectedYearId(Number(event.target.value) || null);
+                setDateDrafts((drafts) => Object.keys(drafts).reduce((next, key) => {
+                  if (!key.startsWith('period-')) next[key] = drafts[key];
+                  return next;
+                }, {}));
+              }}
+            >
+              {schoolYears.map((year) => (
+                <option key={year.id} value={year.id}>{year.anio}{year.activo ? ' (Activo)' : ''}{year.cerrado ? ' (Cerrado)' : ''}</option>
+              ))}
+            </select>
           </div>
         )}
-      </div>
-      <div className="field-row">
-        <div className="field">
-          <label>Usuario Administrador</label>
-          <input type="text" value={adminUser} onChange={e => setAdminUser(e.target.value)} placeholder="user" maxLength={32} />
-        </div>
-        <div className="field">
-          <label>Contraseña Administrador</label>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <input
-              type={showAdminPass ? 'text' : 'password'}
-              value={adminPassword}
-              onChange={e => setAdminPassword(e.target.value)}
-              placeholder="superuser"
-              maxLength={64}
-            />
-            <button type="button" onClick={() => setShowAdminPass(s => !s)} title={showAdminPass ? 'Ocultar' : 'Ver'}>
-              {showAdminPass ? <EyeOff size={16} /> : <Eye size={16} />}
-            </button>
+
+        {selectedYear && (
+          <div className="school-year-details">
+            <div className="school-year-heading">
+              <div>
+                <h3>Año {selectedYear.anio}</h3>
+                <span className={`school-year-badge${selectedYear.cerrado ? ' is-closed' : selectedYear.activo ? ' is-active' : ''}`}>
+                  {selectedYear.cerrado ? 'Cerrado permanentemente' : selectedYear.activo ? 'Activo' : 'Inactivo'}
+                </span>
+              </div>
+              {!selectedYear.activo && !selectedYear.cerrado && (
+                <button type="button" onClick={() => activarAnioEscolar(selectedYear.id)}>Activar año</button>
+              )}
+            </div>
+            <div className="field school-year-minimum">
+              <label htmlFor="saved-passing-grade">Promedio mínimo aprobatorio (0–20)</label>
+              <input
+                id="saved-passing-grade"
+                type="number"
+                min="0"
+                max="20"
+                step="0.01"
+                value={selectedYear.promedio_minimo}
+                disabled={Boolean(selectedYear.cerrado)}
+                onChange={(event) => setSchoolYears((years) => years.map((year) => Number(year.id) === Number(selectedYear.id)
+                  ? { ...year, promedio_minimo: event.target.value }
+                  : year))}
+              />
+            </div>
+            <div className="school-year-periods">
+              {selectedYear.bimestres.map((period) => (
+                <article className={`school-period-card${period.cerrado ? ' is-closed' : period.activo ? ' is-active' : ''}`} key={period.id || period.numero}>
+                  <div className="school-period-title">
+                    <h4>Bimestre {period.numero}</h4>
+                    <span>{period.cerrado ? 'Cerrado' : period.activo ? 'Activo' : 'Desactivado'}</span>
+                  </div>
+                  <div className="school-period-dates">
+                    <div className="field">
+                      <label htmlFor={`period-start-${period.numero}`}>Inicio</label>
+                      <input
+                        id={`period-start-${period.numero}`}
+                        type="text"
+                        inputMode="text"
+                        placeholder="DD/MM/YYYY"
+                        value={mostrarFecha(`period-${period.numero}-start`, period.fecha_inicio)}
+                        aria-invalid={dateDrafts[`period-${period.numero}-start`] !== undefined}
+                        disabled={Boolean(selectedYear.cerrado) || selectedYear.bimestres.some((item) => Boolean(item.cerrado))}
+                        onChange={(event) => cambiarBorradorFecha(
+                          `period-${period.numero}-start`,
+                          event.target.value,
+                          (fecha) => cambiarFechaBimestre(Number(period.numero), 'fecha_inicio', fecha)
+                        )}
+                        onBlur={() => validarFormatoFechaAlSalir(`period-${period.numero}-start`)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`period-end-${period.numero}`}>Final</label>
+                      <input
+                        id={`period-end-${period.numero}`}
+                        type="text"
+                        inputMode="text"
+                        placeholder="DD/MM/YYYY"
+                        value={mostrarFecha(`period-${period.numero}-end`, period.fecha_fin)}
+                        aria-invalid={dateDrafts[`period-${period.numero}-end`] !== undefined}
+                        disabled={Boolean(selectedYear.cerrado) || selectedYear.bimestres.some((item) => Boolean(item.cerrado))}
+                        onChange={(event) => cambiarBorradorFecha(
+                          `period-${period.numero}-end`,
+                          event.target.value,
+                          (fecha) => cambiarFechaBimestre(Number(period.numero), 'fecha_fin', fecha)
+                        )}
+                        onBlur={() => validarFormatoFechaAlSalir(`period-${period.numero}-end`)}
+                      />
+                    </div>
+                  </div>
+                  <div className="school-period-actions">
+                    <button
+                      type="button"
+                      className="school-period-close"
+                      disabled={Boolean(period.cerrado) || Boolean(selectedYear.cerrado)}
+                      onClick={() => cambiarEstadoBimestre(period, !Boolean(period.activo))}
+                    >
+                      {period.activo ? 'Desactivar' : 'Activar'}
+                    </button>
+                    <button
+                      type="button"
+                      className="school-period-close"
+                      disabled={Boolean(period.cerrado) || Boolean(selectedYear.cerrado)}
+                      onClick={() => cerrarBimestre(period)}
+                    >
+                      Cerrar bimestre
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+            <div className="school-year-actions">
+              <button
+                type="button"
+                onClick={guardarAnioEscolar}
+                disabled={Boolean(selectedYear.cerrado) || selectedYear.bimestres.length !== 4}
+              >
+                Guardar fechas y promedio
+              </button>
+              {selectedYear.bimestres.length === 4 && selectedYear.bimestres.every((period) => Boolean(period.cerrado)) && !selectedYear.cerrado && (
+                <button type="button" className="school-year-close" onClick={cerrarAnioEscolar}>Cerrar año</button>
+              )}
+            </div>
           </div>
-        </div>
-      </div>
-      <div className="actions actions-space">
-        <button type="button" onClick={guardar}>Guardar configuración</button>
-      </div>
+        )}
+      </section>
 
-      <hr className="divider" />
+      <div className="management-grid">
+        <section className="management-card">
+          <h2>Gestión de Grados</h2>
+          <div className="field">
+            <label htmlFor="new-grade-name">Nombre</label>
+            <input id="new-grade-name" type="text" value={nuevoGradoNombre} onChange={e => setNuevoGradoNombre(e.target.value)} placeholder="1.°" />
+          </div>
+          <div className="actions">
+            <button type="button" onClick={crearGrado}>Crear grado</button>
+          </div>
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr><th>Nombre</th><th>Acciones</th></tr>
+              </thead>
+              <tbody>
+                {grados.map(g => (
+                  <tr key={g.id}>
+                    <td>
+                      {editGradoId === g.id ? (
+                        <input type="text" value={editGradoNombre} onChange={e => setEditGradoNombre(e.target.value)} />
+                      ) : g.nombre}
+                    </td>
+                    <td className="inline-actions">
+                      {editGradoId === g.id ? (
+                        <>
+                          <button type="button" onClick={guardarGrado}>Guardar</button>
+                          <button type="button" onClick={cancelarEdicionGrado}>Cancelar</button>
+                        </>
+                      ) : (
+                        <>
+                          <button type="button" onClick={() => iniciarEdicionGrado(g)} title="Editar">
+                            <Edit size={16} />
+                          </button>
+                          <button type="button" onClick={() => solicitarEliminarGrado(g.id)} title="Eliminar">
+                            <Trash2 size={16} />
+                          </button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {grados.length === 0 && (
+                  <tr><td colSpan={2} className="empty-state">No hay grados registrados</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
 
-      {/* === GRADOS === */}
-      <h2>Gestión de Grados</h2>
-      <div className="field">
-        <label>Nombre</label>
-        <input type="text" value={nuevoGradoNombre} onChange={e => setNuevoGradoNombre(e.target.value)} placeholder="1°" />
-      </div>
-      <div className="actions">
-        <button type="button" onClick={crearGrado}>Crear grado</button>
-      </div>
-
-      <div className="table-wrap">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Nombre</th>
-              <th>Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {grados.map(g => (
-              <tr key={g.id}>
-                <td>
-                  {editGradoId === g.id ? (
-                    <input type="text" value={editGradoNombre} onChange={e => setEditGradoNombre(e.target.value)} />
-                  ) : g.nombre}
-                </td>
-                <td className="inline-actions">
-                  {editGradoId === g.id ? (
-                    <>
-                      <button type="button" onClick={guardarGrado}>Guardar</button>
-                      <button type="button" onClick={cancelarEdicionGrado}>Cancelar</button>
-                    </>
-                  ) : (
-                    <>
-                      <button type="button" onClick={() => iniciarEdicionGrado(g)} title="Editar">
-                        <Edit size={16} />
-                      </button>
-                      <button type="button" onClick={() => solicitarEliminarGrado(g.id)} title="Eliminar">
-                        <Trash2 size={16} />
-                      </button>
-                    </>
-                  )}
-                </td>
-              </tr>
-            ))}
-            {grados.length === 0 && (
-              <tr><td colSpan={2} className="empty-state">No hay grados registrados</td></tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <hr className="divider" />
-
-      {/* === SECCIONES === */}
-      <h2>Gestión de Secciones</h2>
-      <div className="field">
-        <label>Nombre de sección</label>
-        <input type="text" value={nuevaSeccion} onChange={e => setNuevaSeccion(e.target.value)} placeholder="A" maxLength="10" />
-      </div>
-      <div className="actions">
-        <button type="button" onClick={crearSeccion}>Crear sección</button>
-      </div>
-
-      <div className="table-wrap">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Nombre</th>
-              <th>Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {secciones.map(s => (
-              <tr key={s.id}>
-                <td>
-                  {editSeccionId === s.id ? (
-                    <input type="text" value={editSeccionNombre} onChange={e => setEditSeccionNombre(e.target.value)} maxLength="10" />
-                  ) : s.nombre}
-                </td>
-                <td className="inline-actions">
-                  {editSeccionId === s.id ? (
-                    <>
-                      <button type="button" onClick={guardarSeccion}>Guardar</button>
-                      <button type="button" onClick={cancelarEdicionSeccion}>Cancelar</button>
-                    </>
-                  ) : (
-                    <>
-                      <button type="button" onClick={() => iniciarEdicionSeccion(s)} title="Editar">
-                        <Edit size={16} />
-                      </button>
-                      <button type="button" onClick={() => solicitarEliminarSeccion(s.id)} title="Eliminar">
-                        <Trash2 size={16} />
-                      </button>
-                    </>
-                  )}
-                </td>
-              </tr>
-            ))}
-            {secciones.length === 0 && (
-              <tr><td colSpan={2} className="empty-state">No hay secciones registradas</td></tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <hr className="divider" />
-
-      <h2>Asignación de cursos por grado y sección</h2>
-      <div className="field-row">
-        <div className="field">
-          <label>Curso</label>
-          <select value={selCursoId || ''} onChange={e => setSelCursoId(Number(e.target.value) || 0)}>
-            <option value="">Selecciona curso</option>
-            {cursos.map(c => (<option key={c.id} value={c.id}>{c.nombre}</option>))}
-          </select>
-        </div>
-        <div className="field">
-          <label>Grado</label>
-          <select value={selGradoId || ''} onChange={e => setSelGradoId(Number(e.target.value) || 0)}>
-            <option value="">Selecciona grado</option>
-            {grados.map(g => (<option key={g.id} value={g.id}>{g.nombre}</option>))}
-          </select>
-        </div>
-        <div className="field">
-          <label>Sección (opcional)</label>
-          <select value={selSeccionId || ''} onChange={e => setSelSeccionId(Number(e.target.value) || 0)}>
-            <option value="">Todas</option>
-            {secciones.map(s => (<option key={s.id} value={s.id}>{s.nombre}</option>))}
-          </select>
-        </div>
-      </div>
-      <div className="actions">
-        <button type="button" onClick={crearAsignacionCursoGrado}>Asignar curso</button>
-      </div>
-
-      <div className="table-wrap">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Curso</th>
-              <th>Grado</th>
-              <th>Sección</th>
-              <th>Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {asignaciones.map(a => (
-              <tr key={a.id}>
-                <td>{a.curso}</td>
-                <td>{a.grado}</td>
-                <td>{a.seccion || ''}</td>
-                <td className="inline-actions">
-                  <button type="button" onClick={() => eliminarAsignacion(a.id)}>Eliminar</button>
-                </td>
-              </tr>
-            ))}
-            {asignaciones.length === 0 && (
-              <tr><td colSpan={4} className="empty-state">No hay asignaciones registradas</td></tr>
-            )}
-          </tbody>
-        </table>
+        <section className="management-card">
+          <h2>Gestión de Secciones</h2>
+          <div className="field">
+            <label htmlFor="new-section-name">Nombre de sección</label>
+            <input id="new-section-name" type="text" value={nuevaSeccion} onChange={e => setNuevaSeccion(e.target.value)} placeholder="A" maxLength="10" />
+          </div>
+          <div className="actions">
+            <button type="button" onClick={crearSeccion}>Crear sección</button>
+          </div>
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr><th>Nombre</th><th>Acciones</th></tr>
+              </thead>
+              <tbody>
+                {secciones.map(s => (
+                  <tr key={s.id}>
+                    <td>
+                      {editSeccionId === s.id ? (
+                        <input type="text" value={editSeccionNombre} onChange={e => setEditSeccionNombre(e.target.value)} maxLength="10" />
+                      ) : s.nombre}
+                    </td>
+                    <td className="inline-actions">
+                      {editSeccionId === s.id ? (
+                        <>
+                          <button type="button" onClick={guardarSeccion}>Guardar</button>
+                          <button type="button" onClick={cancelarEdicionSeccion}>Cancelar</button>
+                        </>
+                      ) : (
+                        <>
+                          <button type="button" onClick={() => iniciarEdicionSeccion(s)} title="Editar">
+                            <Edit size={16} />
+                          </button>
+                          <button type="button" onClick={() => solicitarEliminarSeccion(s.id)} title="Eliminar">
+                            <Trash2 size={16} />
+                          </button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {secciones.length === 0 && (
+                  <tr><td colSpan={2} className="empty-state">No hay secciones registradas</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
       </div>
 
       {status && <div className="status-msg">{status}</div>}
@@ -550,7 +931,7 @@ function ConfiguracionSistema() {
             <div className="configuracion-modal-icon success">
               <Check size={40} />
             </div>
-            <h3>configuracion guardada</h3>
+            <h3>Configuración guardada</h3>
             <p>Los cambios han sido aplicados correctamente.</p>
             <div className="configuracion-modal-actions">
               <button onClick={() => setModalConfig({ type: null })} className="configuracion-btn-primary">
@@ -568,7 +949,9 @@ function ConfiguracionSistema() {
               <AlertTriangle size={40} />
             </div>
             <h3>¿Estás seguro?</h3>
-            <p>Estas seguro de eliminar este grado/Seccion</p>
+            <p>
+              ¿Seguro que deseas eliminar este {modalConfig.subType === 'grado' ? 'grado' : 'sección'}?
+            </p>
             <div className="configuracion-modal-actions">
               <button onClick={() => setModalConfig({ type: null })} className="configuracion-btn-secondary">
                 Cancelar
@@ -587,7 +970,7 @@ function ConfiguracionSistema() {
             <div className="configuracion-modal-icon success">
               <Check size={40} />
             </div>
-            <h3>Eliminacion Completa</h3>
+            <h3>Eliminación completada</h3>
             <p>El registro ha sido eliminado exitosamente.</p>
             <div className="configuracion-modal-actions">
               <button onClick={() => setModalConfig({ type: null })} className="configuracion-btn-primary">
@@ -599,49 +982,73 @@ function ConfiguracionSistema() {
       )}
 
       {modalConfig.type === 'cropper' && (
-        <div className="configuracion-modal-overlay">
-          <div className="configuracion-modal-card wide">
+        <div className="configuracion-modal-overlay cropper-overlay">
+          <div className="configuracion-modal-card wide cropper-modal">
             <h3>Recortar Logo</h3>
             <div className="cropper-layout">
               <div className="cropper-section">
-                <div 
+                <div
+                  ref={cropperContainerRef}
                   className="cropper-container"
-                  onMouseDown={handleMouseDown}
-                  onMouseMove={handleMouseMove}
-                  onMouseUp={handleMouseUp}
-                  onMouseLeave={handleMouseUp}
+                  onPointerDown={handlePointerDown}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={handlePointerUp}
+                  onPointerCancel={handlePointerUp}
                 >
-                  <img 
-                    src={cropImage} 
+                  <img
+                    src={cropImage}
+                    onLoad={(event) => setCropDimensions({
+                      width: event.currentTarget.naturalWidth,
+                      height: event.currentTarget.naturalHeight
+                    })}
+                    onError={() => setStatus('No se pudo cargar la imagen seleccionada')}
                     style={{
                       transform: `translate(${cropPos.x}px, ${cropPos.y}px) scale(${cropScale})`,
                       cursor: isDragging ? 'grabbing' : 'grab'
-                    }} 
+                    }}
                     draggable={false}
-                    alt="Crop source"
+                    alt="Imagen para recortar"
                   />
-                  <div className="cropper-overlay-guide"></div>
+                  <div className="cropper-overlay-guide" aria-hidden="true"></div>
                 </div>
                 <div className="cropper-controls">
-                    <ZoomOut size={20} onClick={() => setCropScale(s => Math.max(0.1, s - 0.1))} style={{cursor: 'pointer'}} />
-                    <input 
-                      type="range" 
-                      min="0.1" 
-                      max="3" 
-                      step="0.1" 
-                      value={cropScale} 
-                      onChange={e => setCropScale(Number(e.target.value))} 
+                    <button
+                      type="button"
+                      className="cropper-zoom-button"
+                      aria-label="Reducir zoom"
+                      onClick={() => cambiarZoomRecorte(cropScale - 0.1)}
+                      disabled={cropScale <= 1}
+                    >
+                      <ZoomOut size={19} aria-hidden="true" />
+                    </button>
+                    <input
+                      type="range"
+                      min="1"
+                      max="3"
+                      step="0.1"
+                      value={cropScale}
+                      aria-label="Zoom del recorte"
+                      disabled={!cropDimensions || !cropViewportSize}
+                      onChange={(e) => cambiarZoomRecorte(Number(e.target.value))}
                     />
-                    <ZoomIn size={20} onClick={() => setCropScale(s => Math.min(3, s + 0.1))} style={{cursor: 'pointer'}} />
+                    <button
+                      type="button"
+                      className="cropper-zoom-button"
+                      aria-label="Aumentar zoom"
+                      onClick={() => cambiarZoomRecorte(cropScale + 0.1)}
+                      disabled={cropScale >= 3}
+                    >
+                      <ZoomIn size={19} aria-hidden="true" />
+                    </button>
                 </div>
               </div>
             </div>
             
             <div className="configuracion-modal-actions">
-              <button onClick={() => setModalConfig({ type: null })} className="configuracion-btn-secondary">
+              <button type="button" onClick={() => setModalConfig({ type: null })} className="configuracion-btn-secondary">
                 Cancelar
               </button>
-              <button onClick={saveCrop} className="configuracion-btn-primary">
+              <button type="button" onClick={saveCrop} className="configuracion-btn-primary" disabled={!cropDimensions || !cropViewportSize}>
                 Recortar y Guardar
               </button>
             </div>

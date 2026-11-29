@@ -1,3 +1,5 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
 :root {
     /* Colores principales */
     --color-fondo: #f5f7fb;
@@ -45,157 +47,284 @@
     --overlay-bg: rgba(0,0,0,0.35);
 }
 
-/* --- Layout Local para Docente --- */
-.layout {
-  display: grid;
-  grid-template-columns: 240px 1fr;
-  min-height: 100vh;
-  background: var(--color-fondo);
-}
-
-/* Contenido */
-.content {
-  padding: 28px 36px;
-  background: var(--color-fondo);
-  overflow-y: auto;
-}
-
 html, body {
   margin: 0;
   padding: 0;
   background: var(--color-fondo);
 }
 
-/****************************************************
- * PANEL DOCENTE
-****************************************************/
 .docente-layout {
   display: grid;
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: 264px minmax(0, 1fr);
   min-height: 100vh;
-  background: var(--color-fondo);
-  font-family: 'Segoe UI', Roboto, sans-serif;
+  color: #17243b;
+  background: #f5f7fb;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
-/****************************************************
- * SIDEBAR DOCENTE
-****************************************************/
+.docente-layout button,
+.docente-layout input,
+.docente-layout select,
+.docente-layout textarea {
+  font-family: inherit;
+}
+
 .docente-sidebar {
-  background: var(--color-sidebar-bg);
-  color: var(--color-sidebar-text);
-  padding: 20px 16px;
+  position: sticky;
+  top: 0;
+  align-self: start;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--color-border);
+  box-sizing: border-box;
+  width: 264px;
+  height: 100vh;
+  padding: 26px 18px 18px;
+  border-right: 1px solid rgba(224, 233, 248, 0.08);
+  color: #e9eef8;
+  background: linear-gradient(165deg, #101d36 0%, #14223e 100%);
 }
 
-.docente-sidebar .sidebar-title {
-  font-size: 20px;
-  font-weight: 700;
-  margin-bottom: 20px;
-  color: var(--color-white);
-}
-
-.docente-sidebar .sidebar-menu {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.docente-sidebar .sidebar-menu a {
+.docente-brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: var(--color-sidebar-muted);
-  text-decoration: none;
-  background: transparent;
-  padding: 10px 12px;
+  min-width: 0;
+  padding: 0 7px;
+  color: #f8faff;
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.docente-brand span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.docente-brand > svg {
+  flex: 0 0 auto;
+  color: #a7b6d2;
+}
+
+.docente-brand-logo {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 10px;
-  font-size: 14px;
-  transition: background 0.2s, color 0.2s, transform 0.12s ease;
+  background: #fff;
+  object-fit: contain;
 }
 
-.docente-sidebar .sidebar-menu a:hover {
-  background: var(--color-hover);
-  color: #ffffff;
+.docente-profile {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: 30px;
+  padding: 14px 11px;
+  border: 1px solid rgba(219, 230, 250, 0.11);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.055);
 }
 
-.docente-sidebar .sidebar-menu a.active {
-  background: var(--color-principal);
-  color: #ffffff;
+.docente-avatar {
+  display: grid;
+  width: 39px;
+  height: 39px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 12px;
+  color: #e7efff;
+  background: #2c426a;
+  font-size: 0.78rem;
+  font-weight: 700;
 }
 
-.docente-sidebar .sidebar-menu a:active {
-  transform: scale(0.98);
+.docente-profile-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
 }
 
-/****************************************************
- * CONTENT DOCENTE
-****************************************************/
+.docente-profile-copy strong {
+  overflow: hidden;
+  color: #f7f9ff;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.docente-profile-copy span {
+  color: #aebbd2;
+  font-size: 0.68rem;
+}
+
+.docente-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 34px;
+}
+
+.docente-nav button,
+.docente-logout {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 13px;
+  border: 0;
+  border-radius: 10px;
+  color: #b6c2d7;
+  background: transparent;
+  cursor: pointer;
+  font-size: 0.83rem;
+  font-weight: 500;
+  text-align: left;
+  transition: background 160ms ease, color 160ms ease, transform 160ms ease;
+}
+
+.docente-nav button:hover,
+.docente-logout:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.075);
+}
+
+.docente-nav button:active,
+.docente-logout:active {
+  transform: translateY(1px);
+}
+
+.docente-nav button.active {
+  color: #fff;
+  background: rgba(74, 112, 190, 0.24);
+}
+
+.docente-nav button.active::before {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: #83a8ff;
+  content: "";
+}
+
+.docente-nav button.active svg {
+  color: #a9c1ff;
+}
+
+.docente-sidebar-bottom {
+  margin-top: auto;
+  padding-top: 15px;
+  border-top: 1px solid rgba(224, 233, 248, 0.12);
+}
+
+.docente-logout {
+  color: #d3dced;
+}
+
 .docente-content {
-  background: var(--color-fondo);
-  padding: 24px;
+  box-sizing: border-box;
+  min-width: 0;
   min-height: 100vh;
+  padding: 36px 42px;
+  background: #f5f7fb;
+  overflow-y: auto;
 }
 
 .docente-content h1 {
-  margin: 0 0 12px 0;
-  color: var(--color-principal);
+  margin: 0 0 8px;
+  color: #17243b;
   font-weight: 700;
-  font-size: 2rem;
+  font-size: 1.85rem;
+  letter-spacing: -0.035em;
 }
 
 .docente-content p {
-  color: var(--color-text);
-  font-size: 1rem;
+  color: #65728a;
+  font-size: 0.91rem;
   line-height: 1.6;
   margin: 8px 0;
 }
 
-/* Botones en sidebar (DocenteHome usa button) */
-.docente-sidebar .sidebar-menu button {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  background: transparent;
-  border: none;
-  padding: 11px 12px;
-  font-size: 15px;
-  color: var(--color-sidebar-muted);
-  border-radius: 10px;
-  cursor: pointer;
-  transition: all 0.25s ease;
-}
-.docente-sidebar .sidebar-menu button:hover {
-  background: rgba(255,255,255,0.08);
-  color: var(--color-white);
-}
-.docente-sidebar .sidebar-menu button.active {
-  background: var(--color-hover);
-  color: var(--color-white);
-  box-shadow: 0 3px 12px rgba(0,0,0,0.15);
+@media (max-width: 900px) {
+  .docente-layout {
+    grid-template-columns: 224px minmax(0, 1fr);
+  }
+
+  .docente-sidebar {
+    width: 224px;
+  }
+
+  .docente-content {
+    padding: 30px 26px;
+  }
 }
 
-/* --- Responsive Móvil Docente --- */
-@media (max-width: 768px) {
+@media (max-width: 680px) {
   .docente-layout {
-    grid-template-columns: 1fr;
-    min-height: auto;
+    grid-template-columns: minmax(0, 1fr);
   }
+
   .docente-sidebar {
-    border-right: none;
-    border-bottom: 1px solid var(--color-border);
-    padding: 14px 12px;
-    position: static;
+    position: relative;
+    width: 100%;
+    height: auto;
+    padding: 14px 16px 10px;
+    border-right: 0;
+    border-bottom: 1px solid rgba(224, 233, 248, 0.12);
   }
+
+  .docente-profile {
+    margin-top: 14px;
+    padding: 10px;
+  }
+
+  .docente-nav {
+    flex-direction: row;
+    gap: 5px;
+    margin-top: 14px;
+  }
+
+  .docente-nav button {
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 5px;
+    font-size: 0.73rem;
+  }
+
+  .docente-nav button.active::before {
+    top: auto;
+    right: 12px;
+    bottom: 0;
+    left: 12px;
+    width: auto;
+    height: 2px;
+    border-radius: 2px 2px 0 0;
+  }
+
+  .docente-sidebar-bottom {
+    margin-top: 8px;
+    padding-top: 8px;
+  }
+
+  .docente-logout {
+    justify-content: center;
+    padding: 9px;
+  }
+
   .docente-content {
-    padding: 16px 18px;
     min-height: auto;
+    padding: 25px 18px;
   }
+
   .docente-content h1 {
-    font-size: 1.6rem;
-  }
-  .docente-content p {
-    font-size: 0.95rem;
+    font-size: 1.55rem;
   }
 }

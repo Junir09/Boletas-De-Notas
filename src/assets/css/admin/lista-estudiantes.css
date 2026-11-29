@@ -385,3 +385,316 @@
     font-size: 0.9rem;
   }
 }
+
+.lista-estudiantes {
+  max-width: 1200px;
+  gap: 18px;
+  padding: 2px 0;
+  color: #17243b;
+  font-family: inherit;
+}
+
+.lista-estudiantes .student-list-heading h2 {
+  color: #14213a;
+  font-size: clamp(1.55rem, 2.2vw, 1.85rem);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+.lista-estudiantes .toolbar {
+  align-items: center;
+  gap: 12px;
+}
+
+.lista-estudiantes .filters {
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+}
+
+.lista-estudiantes .search-field {
+  display: flex;
+  min-width: 210px;
+  min-height: 41px;
+  flex: 1 1 240px;
+  align-items: center;
+  gap: 9px;
+  padding: 0 11px;
+  border: 1px solid #dfe5ee;
+  border-radius: 9px;
+  color: #7d899d;
+  background: #fff;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.lista-estudiantes .search-field:focus-within {
+  border-color: #7798ec;
+  box-shadow: 0 0 0 3px rgba(56, 103, 232, 0.12);
+}
+
+.lista-estudiantes .search-field input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  color: #263650;
+  background: transparent;
+  font-family: inherit;
+  font-size: 0.82rem;
+}
+
+.lista-estudiantes .search-field input::placeholder {
+  color: #9aa5b5;
+}
+
+.lista-estudiantes .filters select {
+  box-sizing: border-box;
+  min-width: 155px;
+  min-height: 41px;
+  padding: 0 30px 0 11px;
+  border-color: #dfe5ee;
+  border-radius: 9px;
+  color: #46556d;
+  background: #fff;
+  font-family: inherit;
+  font-size: 0.81rem;
+}
+
+.lista-estudiantes .filters select:focus {
+  border-color: #7798ec;
+  box-shadow: 0 0 0 3px rgba(56, 103, 232, 0.12);
+}
+
+.lista-estudiantes .toolbar-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 9px;
+}
+
+.lista-estudiantes .btn-register-student,
+.lista-estudiantes .btn-bulk-delete {
+  display: inline-flex;
+  min-height: 41px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 13px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.lista-estudiantes .btn-register-student {
+  color: #fff;
+  background: #3867e8;
+  box-shadow: 0 4px 10px rgba(56, 103, 232, 0.16);
+}
+
+.lista-estudiantes .btn-register-student > span {
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.lista-estudiantes .btn-register-student:hover {
+  background: #2e59d0;
+}
+
+.lista-estudiantes .btn-bulk-delete {
+  border-color: #f0d7da;
+  color: #a64e58;
+  background: #fff7f7;
+  box-shadow: none;
+}
+
+.lista-estudiantes .btn-bulk-delete:hover {
+  border-color: #e8bec3;
+  color: #913b46;
+  background: #ffeded;
+  transform: none;
+}
+
+.lista-estudiantes .table-wrap {
+  overflow: auto;
+  border-color: #e5eaf2;
+  border-radius: 13px;
+  box-shadow: 0 3px 12px rgba(29, 48, 79, 0.035);
+}
+
+.lista-estudiantes .table thead th {
+  padding: 14px 16px;
+  border-bottom-width: 1px;
+  border-bottom-color: #e5eaf2;
+  color: #68768d;
+  background: #f7f9fc;
+  font-size: 0.72rem;
+  letter-spacing: 0.045em;
+}
+
+.lista-estudiantes .table tbody td {
+  padding: 13px 16px;
+  border-bottom-color: #edf0f5;
+  color: #45536b;
+  font-size: 0.84rem;
+}
+
+.lista-estudiantes .table tbody tr:hover {
+  background: #f8faff;
+}
+
+.lista-estudiantes .badge-grado,
+.lista-estudiantes .badge-seccion,
+.lista-estudiantes .badge-sin-asignar {
+  min-width: 38px;
+  padding: 5px 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  box-shadow: none;
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.lista-estudiantes .badge-grado {
+  border-color: #dce6fa;
+  color: #45639d;
+  background: #edf3ff;
+}
+
+.lista-estudiantes .badge-seccion {
+  border-color: #e5ddf5;
+  color: #725b9a;
+  background: #f4effb;
+}
+
+.lista-estudiantes .badge-sin-asignar {
+  border-color: #e8ebf0;
+  color: #7b8798;
+  background: #f5f6f8;
+}
+
+.lista-estudiantes .actions-cell {
+  gap: 10px;
+}
+
+.lista-estudiantes .btn-icon {
+  width: 34px;
+  height: 34px;
+  padding: 7px;
+  border: 1px solid transparent;
+  color: #64748b;
+  background: transparent;
+}
+
+.lista-estudiantes .btn-edit {
+  color: #526b9a;
+}
+
+.lista-estudiantes .btn-edit:hover {
+  color: #3d5d9c;
+  background: #edf3ff;
+}
+
+.lista-estudiantes .btn-delete {
+  color: #bf6872;
+}
+
+.lista-estudiantes .btn-delete:hover {
+  color: #a5414d;
+  background: #fff0f1;
+}
+
+.lista-estudiantes .empty-state {
+  color: #7b8798;
+}
+
+.lista-estudiantes-modal-card {
+  box-sizing: border-box;
+  width: min(440px, calc(100% - 32px));
+  padding: 28px;
+  border: 1px solid #e8ebf1;
+  border-radius: 17px;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.lista-estudiantes-modal-card h3 {
+  color: #17243b;
+  font-size: 1.15rem;
+}
+
+.lista-estudiantes-modal-card p {
+  margin-bottom: 20px;
+  color: #64748b;
+  font-size: 0.88rem;
+}
+
+.lista-estudiantes-modal-actions {
+  gap: 10px;
+}
+
+.lista-estudiantes-modal-actions button {
+  min-height: 40px;
+  flex: 1;
+  font-family: inherit;
+  font-size: 0.82rem;
+}
+
+.lista-estudiantes-modal-actions .btn-danger {
+  background: #c95561;
+}
+
+.lista-estudiantes-modal-actions .btn-danger:hover {
+  background: #ad414d;
+}
+
+@media (max-width: 768px) {
+  .lista-estudiantes {
+    padding: 2px 0;
+  }
+
+  .lista-estudiantes .filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .lista-estudiantes .search-field {
+    min-width: 0;
+    grid-column: 1 / -1;
+  }
+
+  .lista-estudiantes .filters select {
+    min-width: 0;
+  }
+
+  .lista-estudiantes .toolbar-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .lista-estudiantes .toolbar-actions .btn-bulk-delete {
+    width: auto;
+  }
+}
+
+@media (max-width: 520px) {
+  .lista-estudiantes .filters {
+    grid-template-columns: 1fr;
+  }
+
+  .lista-estudiantes .search-field {
+    grid-column: auto;
+  }
+
+  .lista-estudiantes .toolbar-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+}

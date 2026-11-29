@@ -2,10 +2,12 @@ import React, { useRef, useState } from 'react';
 import '../assets/css/admin/registrar-estudiantes.css';
 import { api } from '../api';
 import * as XLSX from 'xlsx';
+import { Download, FileText, Upload } from 'lucide-react';
 
 function RegistrarEstudiantes() {
   const [rows, setRows] = useState([]);
   const [error, setError] = useState('');
+  const [isDragging, setIsDragging] = useState(false);
   const fileRef = useRef(null);
   const [modal, setModal] = useState({ visible: false, type: 'success', message: '' });
   const [dni, setDni] = useState('');
@@ -15,6 +17,25 @@ function RegistrarEstudiantes() {
 
   const closeModal = () => setModal({ visible: false, type: 'success', message: '' });
 
+  const downloadTemplate = (format) => {
+    const header = ['DNI', 'Apellidos y nombres', 'Grado', 'Sección'];
+    if (format === 'xlsx') {
+      const worksheet = XLSX.utils.aoa_to_sheet([header]);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Estudiantes');
+      XLSX.writeFile(workbook, 'plantilla_estudiantes.xlsx');
+      return;
+    }
+
+    const csv = `\ufeff${header.map(csvEscape).join(',')}`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'plantilla_estudiantes.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   // Helper: separa "Apellidos y nombres" en dos campos
   const splitFullName = (full) => {
@@ -73,8 +94,7 @@ function RegistrarEstudiantes() {
     }
   };
 
-  const importFile = async (e) => {
-    const file = e.target.files?.[0];
+  const importFile = async (file) => {
     if (!file) return;
     const name = file.name.toLowerCase();
     try {
@@ -154,6 +174,7 @@ function RegistrarEstudiantes() {
       setModal({ visible: true, type: 'error', message: 'Error al importar archivo' });
     } finally {
       if (fileRef.current) fileRef.current.value = '';
+      setIsDragging(false);
     }
   };
 
@@ -342,92 +363,118 @@ function RegistrarEstudiantes() {
   };
 
  return (
-    <div className="registrar-estudiantes">
-
-      {/* TITULO + DESCRIPCIÓN */}
+    <div className="registrar-estudiantes" data-no-action-modal="true">
       <header className="header-section">
-        <h2>Sistema De Registro De Estudiantes</h2>
+        <h2>Sistema de Registro de Estudiantes</h2>
         <p className="intro-text">
-          Por favor, exporte nuestra plantilla de Excel y proceda a completar los datos 
-          correspondientes. Luego podrá importarla nuevamente al sistema.
+          Registra alumnos de forma individual o carga una plantilla en lote.
         </p>
       </header>
 
-      {/* FORMULARIO MANUAL */}
-      <section className="card">
+      <section className="card card--create">
         <h3>Crear estudiante</h3>
-
         <div className="form-grid">
-
           <div className="field">
-            <label>DNI</label>
-            <input 
-              type="text" 
-              value={dni} 
-              onChange={e => setDni(e.target.value)} 
-              placeholder="Documento De Identidad" 
-              inputMode="numeric" 
-              maxLength={8} 
+            <label htmlFor="student-dni">DNI</label>
+            <input
+              id="student-dni"
+              type="text"
+              value={dni}
+              onChange={(event) => setDni(event.target.value.replace(/\D/g, '').slice(0, 8))}
+              placeholder="Documento de identidad"
+              inputMode="numeric"
+              maxLength={8}
             />
           </div>
-
           <div className="field">
-            <label>Apellidos y nombres</label>
-            <input 
-              type="text" 
-              value={apellidosNombres} 
-              onChange={(e) => setApellidosNombres(e.target.value)} 
+            <label htmlFor="student-full-name">Apellidos y nombres</label>
+            <input
+              id="student-full-name"
+              type="text"
+              value={apellidosNombres}
+              onChange={(event) => setApellidosNombres(event.target.value)}
               placeholder="Nombre completo"
             />
           </div>
-
           <div className="field">
-            <label>Grado (Opcional)</label>
-            <input 
-              type="text" 
-              value={grado} 
-              onChange={(e) => setGrado(e.target.value)} 
-              placeholder="1°"
+            <label htmlFor="student-grade">Grado</label>
+            <input
+              id="student-grade"
+              type="text"
+              value={grado}
+              onChange={(event) => setGrado(event.target.value)}
+              placeholder="Opcional · 1.°"
             />
           </div>
-
           <div className="field">
-            <label>Sección (Opcional)</label>
-            <input 
-              type="text" 
-              value={seccion} 
-              onChange={(e) => setSeccion(e.target.value)} 
-              placeholder="A"
+            <label htmlFor="student-section">Sección</label>
+            <input
+              id="student-section"
+              type="text"
+              value={seccion}
+              onChange={(event) => setSeccion(event.target.value)}
+              placeholder="Opcional · A"
             />
           </div>
-
         </div>
 
-        {error && <div className="status-error">{error}</div>}
-
+        {error && <div className="status-error" role="alert">{error}</div>}
         <div className="actions right">
           <button type="button" onClick={crearEstudiante}>Crear estudiante</button>
         </div>
       </section>
 
-
-      {/* IMPORTACIÓN */}
-      <section className="card">
+      <section className="card card--import">
         <h3>Importar estudiantes</h3>
-
-        <label className="file-input">
-          <span>Seleccionar archivo (.csv / .xlsx)</span>
-          <input 
-            type="file" 
-            accept=".xlsx,.csv" 
-            onChange={importFile} 
-            ref={fileRef} 
+        <p className="import-description">
+          Descarga una plantilla, complétala y súbela en formato Excel o CSV.
+        </p>
+        <div className="template-download">
+          <div className="template-copy">
+            <strong>Descargar plantilla</strong>
+            <span>Incluye las columnas requeridas para registrar estudiantes.</span>
+          </div>
+          <div className="template-actions">
+            <button type="button" className="template-button" onClick={() => downloadTemplate('xlsx')}>
+              <Download size={16} aria-hidden="true" />
+              Plantilla Excel
+            </button>
+            <button type="button" className="template-button" onClick={() => downloadTemplate('csv')}>
+              <Download size={16} aria-hidden="true" />
+              Plantilla CSV
+            </button>
+          </div>
+        </div>
+        <div
+          className={`file-input${isDragging ? ' is-dragging' : ''}`}
+          onDragOver={(event) => {
+            event.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setIsDragging(false);
+            importFile(event.dataTransfer.files?.[0]);
+          }}
+        >
+          <span className="upload-icon"><Upload size={20} aria-hidden="true" /></span>
+          <strong>Arrastra tu archivo aquí</strong>
+          <span className="upload-hint">o selecciona un archivo Excel (.xlsx) o CSV</span>
+          <button type="button" className="file-select-button" onClick={() => fileRef.current?.click()}>
+            <FileText size={16} aria-hidden="true" />
+            Seleccionar archivo
+          </button>
+          <input
+            type="file"
+            accept=".xlsx,.csv"
+            onChange={(event) => importFile(event.target.files?.[0])}
+            ref={fileRef}
           />
-        </label>
+        </div>
       </section>
 
 
-      {/* EXPORTACIÓN */}
       <section className="card">
         <h3>Exportar datos</h3>
         <div className="actions-row">
@@ -437,7 +484,6 @@ function RegistrarEstudiantes() {
       </section>
 
 
-      {/* MODAL */}
       {modal.visible && (
         <div className="modal-overlay">
           <div className="modal-card">

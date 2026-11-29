@@ -563,3 +563,410 @@
 .lista-docentes .btn-primary {
   width: 100%; /* Full width for single action */
 }
+
+.lista-docentes {
+  max-width: 1200px;
+  gap: 18px;
+  padding: 2px 0;
+  color: #17243b;
+  font-family: inherit;
+}
+
+.lista-docentes .teacher-list-heading h2 {
+  margin: 0;
+  color: #14213a;
+  font-size: clamp(1.55rem, 2.2vw, 1.85rem);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+.lista-docentes .teacher-list-heading p {
+  margin: 7px 0 0;
+  color: #718097;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.lista-docentes .teacher-list-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.lista-docentes .teacher-search {
+  display: flex;
+  width: min(100%, 390px);
+  min-height: 42px;
+  align-items: center;
+  gap: 9px;
+  padding: 0 12px;
+  border: 1px solid #dfe5ee;
+  border-radius: 9px;
+  color: #7d899d;
+  background: #fff;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.lista-docentes .teacher-search:focus-within {
+  border-color: #7798ec;
+  box-shadow: 0 0 0 3px rgba(56, 103, 232, 0.12);
+}
+
+.lista-docentes .teacher-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  color: #263650;
+  background: transparent;
+  font-family: inherit;
+  font-size: 0.83rem;
+}
+
+.lista-docentes .teacher-search input::placeholder {
+  color: #9aa5b5;
+}
+
+.lista-docentes .btn-register-teacher {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 15px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: #fff;
+  background: #3867e8;
+  box-shadow: 0 4px 10px rgba(56, 103, 232, 0.16);
+  cursor: pointer;
+  font-size: 0.81rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.lista-docentes .btn-register-teacher > span {
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.lista-docentes .btn-register-teacher:hover {
+  transform: translateY(-1px);
+  background: #2e59d0;
+  box-shadow: 0 7px 15px rgba(56, 103, 232, 0.22);
+}
+
+.lista-docentes .table-wrap {
+  overflow: visible;
+  border: 1px solid #e5eaf2;
+  border-radius: 13px;
+  background: #fff;
+  box-shadow: 0 3px 12px rgba(29, 48, 79, 0.035);
+}
+
+.lista-docentes .table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.lista-docentes .column-dni { width: 13%; }
+.lista-docentes .column-name { width: 22%; }
+.lista-docentes .column-description { width: 21%; }
+.lista-docentes .column-courses { width: 30%; }
+.lista-docentes .column-actions { width: 14%; }
+
+.lista-docentes .table thead th {
+  padding: 13px 15px;
+  border-bottom: 1px solid #e5eaf2;
+  color: #68768d;
+  background: #f7f9fc;
+  font-size: 0.7rem;
+  letter-spacing: 0.045em;
+  text-align: left;
+}
+
+.lista-docentes .table thead th.actions-heading {
+  text-align: center;
+}
+
+.lista-docentes .table tbody td {
+  padding: 13px 15px;
+  border-bottom: 1px solid #edf0f5;
+  color: #45536b;
+  font-size: 0.81rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.lista-docentes .table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.lista-docentes .table tbody tr:hover {
+  background: #f8faff;
+}
+
+.lista-docentes .table tbody td:nth-child(5) {
+  text-align: center;
+}
+
+.lista-docentes .teacher-name {
+  color: #293951;
+  font-weight: 600;
+}
+
+.lista-docentes .empty-description,
+.lista-docentes .empty-courses {
+  color: #9aa4b3;
+  font-size: 0.77rem;
+  font-style: italic;
+}
+
+.lista-docentes .inline-actions {
+  gap: 7px;
+  min-width: 0;
+}
+
+.lista-docentes .inline-actions > span {
+  max-width: 100%;
+  padding: 4px 9px;
+  border-color: #e6ebf2;
+  color: #59677d;
+  background: #f9fafc;
+  box-shadow: none;
+  overflow-wrap: anywhere;
+}
+
+.lista-docentes .inline-actions > span.empty-courses {
+  border: 0;
+  background: transparent;
+}
+
+.lista-docentes .inline-actions > button[title] {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-color: #e2e8f1;
+  color: #687895;
+  background: #fff;
+  box-shadow: none;
+}
+
+.lista-docentes .inline-actions > button[title]:hover {
+  transform: none;
+  border-color: #cbd8ef;
+  color: #4263ae;
+  background: #eff4ff;
+  box-shadow: none;
+}
+
+.lista-docentes .edit-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 9px;
+  font-family: inherit;
+  font-size: 0.8rem;
+}
+
+.lista-docentes .edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+}
+
+.lista-docentes .edit-actions button {
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-size: 0.72rem;
+}
+
+.lista-docentes .edit-actions .btn-save {
+  color: #fff;
+  background: #3867e8;
+  box-shadow: none;
+}
+
+.lista-docentes .edit-actions .btn-cancel {
+  color: #61708a;
+  background: #f3f5f8;
+}
+
+.lista-docentes .dropdown-wrapper {
+  display: flex;
+  justify-content: center;
+}
+
+.lista-docentes .btn-menu {
+  display: grid;
+  width: 35px;
+  height: 35px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #e4e9f1;
+  border-radius: 9px;
+  color: #64748b;
+  background: #fff;
+}
+
+.lista-docentes .btn-menu:hover,
+.lista-docentes .btn-menu[aria-expanded="true"] {
+  border-color: #cbd8ef;
+  color: #4263ae;
+  background: #eff4ff;
+}
+
+.lista-docentes .dropdown-menu-inline {
+  min-width: 210px;
+  overflow: hidden;
+  padding: 5px;
+  border-color: #e4e9f1;
+  border-radius: 11px;
+}
+
+.lista-docentes .dropdown-menu-inline button {
+  gap: 9px;
+  padding: 10px 11px;
+  border-radius: 7px;
+  color: #45536b;
+  cursor: pointer;
+  font-size: 0.79rem;
+}
+
+.lista-docentes .dropdown-menu-inline button:hover {
+  color: #273853;
+  background: #f3f6fb;
+}
+
+.lista-docentes .dropdown-menu-inline button.btn-danger {
+  color: #b2515c;
+}
+
+.lista-docentes .dropdown-menu-inline button.btn-danger:hover {
+  color: #9f3c48;
+  background: #fff0f1;
+}
+
+.lista-docentes .empty-state {
+  padding: 36px 16px;
+  color: #7b8798;
+  font-size: 0.86rem;
+  text-align: center;
+}
+
+.lista-docentes .credential-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lista-docentes .credential-modal h4 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.lista-docentes .credential-modal > p {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.lista-docentes .credential-modal label {
+  color: #384760;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.lista-docentes .credential-modal input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 42px;
+  padding: 0 11px;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  font: inherit;
+}
+
+.lista-docentes .credential-modal input:focus {
+  border-color: #7798ec;
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(56, 103, 232, 0.12);
+}
+
+.lista-docentes .credential-modal .status-error {
+  margin: 0;
+  padding: 9px 11px;
+  border-color: #f1d4d8;
+  border-radius: 8px;
+  color: #a64854;
+  background: #fff5f6;
+  font-size: 0.78rem;
+}
+
+.lista-docentes .credential-modal .modal-actions {
+  justify-content: flex-end;
+  margin-top: 5px;
+}
+
+.lista-docentes .credential-modal .modal-actions button {
+  min-height: 40px;
+  flex: 0 0 auto;
+  padding: 0 13px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+}
+
+.lista-docentes .credential-modal .modal-actions .btn-secondary {
+  border: 1px solid #e1e6ee;
+  color: #60708a;
+  background: #f6f7f9;
+  box-shadow: none;
+}
+
+.lista-docentes .credential-modal .modal-actions .btn-primary {
+  width: auto;
+  color: #fff;
+  background: #3867e8;
+  box-shadow: none;
+}
+
+.lista-docentes .credential-modal .modal-actions .btn-primary:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+@media (max-width: 900px) {
+  .lista-docentes .table-wrap {
+    overflow-x: auto;
+  }
+
+  .lista-docentes .table {
+    min-width: 900px;
+  }
+}
+
+@media (max-width: 620px) {
+  .lista-docentes {
+    padding: 2px 0;
+  }
+
+  .lista-docentes .teacher-list-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .lista-docentes .teacher-search,
+  .lista-docentes .btn-register-teacher {
+    width: 100%;
+  }
+
+  .lista-docentes .btn-register-teacher {
+    justify-content: center;
+  }
+}

@@ -1,3 +1,5 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
 :root {
     /* Colores principales */
     --color-fondo: #f5f7fb;
@@ -44,9 +46,6 @@
 
     --overlay-bg: rgba(0,0,0,0.35);
 }
-
-/* Tipografía para login (no aplica resets globales) */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap');
 
 /* Fondo gris minimalista */
 .login-wrapper {
@@ -169,3 +168,374 @@
   line-height: 0;
 }
 .password-input .toggle-eye:hover { color: var(--color-text-label); }
+
+.login-wrapper--student {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: #f2f4f8;
+}
+
+.login-card--student {
+  max-width: 370px;
+  gap: 0;
+  padding: 28px 30px 26px;
+  border: 1px solid #e8ebf1;
+  border-radius: 18px;
+  box-shadow: 0 16px 42px rgba(28, 43, 69, 0.09);
+}
+
+.login-card--student .login-brand {
+  display: grid;
+  place-items: center;
+  margin-bottom: 15px;
+}
+
+.login-card--student .login-logo {
+  box-sizing: border-box;
+  width: 76px;
+  height: 76px;
+  padding: 8px;
+  border: 1px solid #e9edf4;
+  border-radius: 19px;
+  background: #f8faff;
+  object-fit: contain;
+}
+
+.login-card--student .login-heading h1 {
+  margin: 0;
+  color: #17243b;
+  font-size: 1.28rem;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.025em;
+}
+
+.login-card--student .login-heading p {
+  margin: 7px 0 0;
+  color: #78859a;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.login-card--student .field {
+  gap: 7px;
+  margin-top: 21px;
+}
+
+.login-card--student .field label {
+  color: #384760;
+  font-size: 0.79rem;
+  font-weight: 600;
+}
+
+.login-card--student .field input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 45px;
+  padding: 0 13px;
+  border: 1px solid #dfe5ee;
+  border-radius: 9px;
+  color: #263650;
+  background: #fff;
+  font-family: inherit;
+  font-size: 0.9rem;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.login-card--student .field input::placeholder {
+  color: #a0a9b8;
+}
+
+.login-card--student .field input:focus {
+  border-color: #7798ec;
+  box-shadow: 0 0 0 3px rgba(56, 103, 232, 0.12);
+}
+
+.login-card--student .field input[aria-invalid="true"] {
+  border-color: #dc7180;
+}
+
+.login-card--student .error {
+  margin-top: 12px;
+  border-left-color: #dd9b37;
+  color: #825c1d;
+  font-family: inherit;
+  font-size: 0.78rem;
+}
+
+.login-card--student .actions {
+  margin-top: 17px;
+}
+
+.login-card--student .actions button {
+  display: flex;
+  height: 45px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 16px;
+  border-radius: 9px;
+  background: #3867e8;
+  box-shadow: 0 5px 12px rgba(56, 103, 232, 0.2);
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  transition: background 160ms ease, box-shadow 160ms ease, transform 160ms ease, opacity 160ms ease;
+}
+
+.login-card--student .actions button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: #2e59d0;
+  box-shadow: 0 8px 17px rgba(56, 103, 232, 0.25);
+}
+
+.login-card--student .actions button:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.login-card--student .actions button:disabled {
+  cursor: wait;
+  opacity: 0.78;
+}
+
+.login-spinner {
+  animation: login-spin 900ms linear infinite;
+}
+
+@keyframes login-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 480px) {
+  .login-wrapper--student {
+    padding: 18px;
+  }
+
+  .login-card--student {
+    max-width: 360px;
+    padding: 24px 22px 22px;
+  }
+}
+
+.login-wrapper--institution {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: #f2f4f8;
+}
+
+.login-wrapper--institution button,
+.login-wrapper--institution input {
+  font-family: inherit;
+}
+
+.login-card--institution {
+  box-sizing: border-box;
+  height: auto;
+  min-height: 0;
+  max-width: 410px;
+  gap: 0;
+  padding: 28px 30px 23px;
+  border: 1px solid #e6eaf1;
+  border-radius: 18px;
+  box-shadow: 0 16px 42px rgba(28, 43, 69, 0.09);
+}
+
+.login-institution-heading {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  text-align: center;
+}
+
+.login-institution-logo {
+  box-sizing: border-box;
+  width: 68px;
+  height: 68px;
+  margin-bottom: 12px;
+  padding: 7px;
+  border: 1px solid #e9edf4;
+  border-radius: 17px;
+  background: #f8faff;
+  object-fit: contain;
+}
+
+.login-institution-logo[role="button"]:focus-visible {
+  outline: 2px solid #7798ec;
+  outline-offset: 3px;
+}
+
+.login-portal-badge {
+  margin-bottom: 12px;
+  padding: 6px 10px;
+  border: 1px solid #dfe8ff;
+  border-radius: 999px;
+  color: #4263ae;
+  background: #f1f5ff;
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.login-card--institution .login-institution-heading h1 {
+  margin: 0;
+  color: #17243b;
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.025em;
+}
+
+.login-card--institution .login-institution-heading p {
+  max-width: 300px;
+  margin: 7px 0 0;
+  color: #78859a;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.login-card--institution .login-institution-field {
+  gap: 7px;
+  margin-top: 17px;
+}
+
+.login-card--institution .login-institution-field label {
+  color: #384760;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.login-card--institution .login-institution-field input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 45px;
+  padding: 0 13px;
+  border: 1px solid #dfe5ee;
+  border-radius: 9px;
+  color: #263650;
+  background: #fff;
+  font-size: 0.88rem;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.login-card--institution .login-institution-field input::placeholder {
+  color: #a0a9b8;
+}
+
+.login-card--institution .login-institution-field input:focus {
+  border-color: #7798ec;
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(56, 103, 232, 0.12);
+}
+
+.login-card--institution .login-institution-field input[aria-invalid="true"] {
+  border-color: #dc7180;
+}
+
+.login-card--institution .password-input {
+  width: 100%;
+}
+
+.login-card--institution .password-input input {
+  padding-right: 44px;
+}
+
+.login-card--institution .password-input .toggle-eye {
+  right: 12px;
+  left: auto;
+  width: 24px;
+  height: 24px;
+  padding: 3px;
+  border-radius: 6px;
+  color: #7d899d;
+}
+
+.login-card--institution .password-input .toggle-eye:hover {
+  color: #3659a7;
+  background: #f2f5fb;
+}
+
+.login-institution-error {
+  display: none;
+  box-sizing: border-box;
+  align-items: center;
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #a64854;
+  background: transparent;
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.login-institution-error.is-visible {
+  display: flex;
+  border-color: #f1d4d8;
+  background: #fff5f6;
+}
+
+.login-card--institution .login-institution-actions {
+  margin-top: 20px;
+}
+
+.login-card--institution .login-institution-actions button {
+  display: flex;
+  width: 100%;
+  min-height: 45px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 15px;
+  border-radius: 9px;
+  color: #fff;
+  background: #3867e8;
+  box-shadow: 0 5px 12px rgba(56, 103, 232, 0.2);
+  font-size: 0.88rem;
+  font-weight: 600;
+  transition: background 160ms ease, box-shadow 160ms ease, transform 160ms ease, opacity 160ms ease;
+}
+
+.login-card--institution .login-institution-actions button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: #2e59d0;
+  box-shadow: 0 8px 17px rgba(56, 103, 232, 0.25);
+}
+
+.login-card--institution .login-institution-actions button:disabled {
+  cursor: wait;
+  opacity: 0.78;
+}
+
+.login-institution-spinner {
+  animation: login-spin 900ms linear infinite;
+}
+
+.login-institution-footer {
+  display: flex;
+  justify-content: center;
+  margin-top: 13px;
+  padding-top: 14px;
+  border-top: 1px solid #edf0f5;
+}
+
+.login-institution-footer a {
+  color: #60708a;
+  font-size: 0.76rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 150ms ease;
+}
+
+.login-institution-footer a:hover {
+  color: #3659a7;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 480px) {
+  .login-wrapper--institution {
+    padding: 18px;
+  }
+
+  .login-card--institution {
+    padding: 24px 22px 20px;
+  }
+}

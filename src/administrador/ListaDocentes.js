@@ -1,13 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import '../assets/css/admin/lista-docentes.css';
 import { api } from '../api';
-import { Edit, Trash2, XCircle, MoreVertical, UserPlus, AlertTriangle, Check, Info } from 'lucide-react';
+import { Edit, Trash2, XCircle, MoreVertical, UserPlus, AlertTriangle, Check, Info, Search, KeyRound } from 'lucide-react';
 
-function ListaDocentes() {
+function ListaDocentes({ onRegister }) {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [busqueda, setBusqueda] = useState('');
   const [modal, setModal] = useState({ visible: false, dni: '', cursos: [], selectedIds: [], error: '' });
+  const [passwordModal, setPasswordModal] = useState({
+    open: false,
+    dni: '',
+    nombre: '',
+    password: '',
+    error: '',
+    loading: false
+  });
   
   // Modal de confirmación/alerta
   const [confirmModal, setConfirmModal] = useState({ 
@@ -21,7 +30,7 @@ function ListaDocentes() {
   const [asignadosByDni, setAsignadosByDni] = useState({});
   const [loadingByDni, setLoadingByDni] = useState({});
   const [editingDni, setEditingDni] = useState('');
-  const [editData, setEditData] = useState({ nombre: '', descripcion: '', password: '' });
+  const [editData, setEditData] = useState({ nombre: '', descripcion: '' });
   const [menuAbierto, setMenuAbierto] = useState(null);
 
   useEffect(() => {
@@ -121,12 +130,12 @@ function ListaDocentes() {
 
   const iniciarEdicion = (row) => {
     setEditingDni(row.dni);
-    setEditData({ nombre: row.nombre || '', descripcion: row.descripcion || '', password: '' });
+    setEditData({ nombre: row.nombre || '', descripcion: row.descripcion || '' });
   };
 
   const cancelarEdicion = () => {
     setEditingDni('');
-    setEditData({ nombre: '', descripcion: '', password: '' });
+    setEditData({ nombre: '', descripcion: '' });
   };
 
   const guardarDocente = async () => {
@@ -135,7 +144,6 @@ function ListaDocentes() {
     const body = {};
     if (editData.nombre && editData.nombre.trim()) body.nombre = editData.nombre.trim();
     if (typeof editData.descripcion === 'string') body.descripcion = editData.descripcion.trim();
-    if (editData.password && editData.password.trim()) body.password = editData.password.trim();
     if (Object.keys(body).length === 0) return;
     try {
       const resp = await fetch(api(`/api/docentes/${encodeURIComponent(d)}`), {
@@ -144,21 +152,91 @@ function ListaDocentes() {
         body: JSON.stringify(body)
       });
       const json = await resp.json();
-      if (!resp.ok || !json.ok) return;
+      if (!resp.ok || !json.ok) {
+        setConfirmModal({
+          open: true,
+          type: 'error',
+          title: 'No se pudieron guardar los cambios',
+          message: json.error || 'Inténtalo nuevamente.',
+          onConfirm: () => setConfirmModal(current => ({ ...current, open: false }))
+        });
+        return;
+      }
       cancelarEdicion();
       const refresh = await fetch(api('/api/docentes'));
       const j2 = await refresh.json();
+      if (!refresh.ok || !j2.ok) throw new Error(j2.error || 'No se pudo actualizar la lista de docentes');
       setData(Array.isArray(j2.data) ? j2.data : []);
-    } catch (_) {}
+    } catch (requestError) {
+      setConfirmModal({
+        open: true,
+        type: 'error',
+        title: 'Error al guardar',
+        message: requestError.message || 'No se pudo conectar al servidor.',
+        onConfirm: () => setConfirmModal(current => ({ ...current, open: false }))
+      });
+    }
   };
 
-  const eliminarDocente = (dni) => {
+  const abrirGestionCredenciales = (docente) => {
+    setPasswordModal({
+      open: true,
+      dni: docente.dni,
+      nombre: docente.nombre || '',
+      password: '',
+      error: '',
+      loading: false
+    });
+  };
+
+  const guardarNuevaPassword = async () => {
+    const newPassword = passwordModal.password.trim();
+    if (!newPassword) {
+      setPasswordModal(current => ({ ...current, error: 'Ingresa la nueva contraseña' }));
+      return;
+    }
+
+    setPasswordModal(current => ({ ...current, loading: true, error: '' }));
+    try {
+      const response = await fetch(api(`/api/docentes/${encodeURIComponent(passwordModal.dni)}`), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: newPassword })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        setPasswordModal(current => ({
+          ...current,
+          loading: false,
+          error: result.error || 'No se pudo actualizar la contraseña'
+        }));
+        return;
+      }
+
+      setPasswordModal({ open: false, dni: '', nombre: '', password: '', error: '', loading: false });
+      setConfirmModal({
+        open: true,
+        type: 'success',
+        title: 'Credenciales actualizadas',
+        message: 'La contraseña del docente se actualizó correctamente.',
+        onConfirm: () => setConfirmModal(current => ({ ...current, open: false }))
+      });
+    } catch (requestError) {
+      setPasswordModal(current => ({
+        ...current,
+        loading: false,
+        error: requestError.message || 'No se pudo conectar al servidor'
+      }));
+    }
+  };
+
+  const eliminarDocente = (docente) => {
     setConfirmModal({
       open: true,
       type: 'confirm',
-      title: '¿Eliminar docente?',
-      message: '¿Eliminar este docente? Se quitarán sus asignaciones.',
-      onConfirm: () => executeDelete(dni)
+      title: 'Confirmar eliminación',
+      message: `¿Deseas eliminar a ${docente.nombre || docente.dni}? También se quitarán sus asignaciones.`,
+      onConfirm: () => executeDelete(docente.dni)
     });
   };
 
@@ -237,41 +315,97 @@ function ListaDocentes() {
       setData(Array.isArray(j2.data) ? j2.data : []);
       try { window.dispatchEvent(new Event('cursos-updated')); } catch (_) {}
     } catch (e) {
-      // opcional: manejar error visual por fila
+      setConfirmModal({
+        open: true,
+        type: 'error',
+        title: 'No se pudo quitar el curso',
+        message: e.message || 'Inténtalo nuevamente.',
+        onConfirm: () => setConfirmModal(current => ({ ...current, open: false }))
+      });
     }
   };
 
+  const normalizarTexto = (value) => String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  const textoBusqueda = normalizarTexto(busqueda.trim());
+  const filteredData = data.filter((docente) => (
+    !textoBusqueda || normalizarTexto(`${docente.dni || ''} ${docente.nombre || ''}`).includes(textoBusqueda)
+  ));
+  const formatearNombreCurso = (nombre) => String(nombre || '')
+    .replace(/\bmatematicas\b/gi, 'Matemáticas');
+
   return (
-    <div className="lista-docentes">
-      <h2>Lista de docentes</h2>
+    <div className="lista-docentes" data-no-action-modal="true">
+      <header className="teacher-list-heading">
+        <h2>Lista de docentes</h2>
+        <p>Consulta, edita y administra los cursos y credenciales del personal docente.</p>
+      </header>
+      <div className="teacher-list-toolbar">
+        <label className="teacher-search">
+          <Search size={17} aria-hidden="true" />
+          <input
+            type="search"
+            value={busqueda}
+            onChange={(event) => setBusqueda(event.target.value)}
+            placeholder="Buscar por DNI o nombre"
+            aria-label="Buscar por DNI o nombre"
+          />
+        </label>
+        <button type="button" className="btn-register-teacher" onClick={onRegister}>
+          <span aria-hidden="true">+</span>
+          Registrar docente
+        </button>
+      </div>
       {loading && <p>Cargando...</p>}
       {error && <p className="status-error">Error: {error}</p>}
       {!loading && !error && (
         <div className="table-wrap">
           <table className="table">
+            <colgroup>
+              <col className="column-dni" />
+              <col className="column-name" />
+              <col className="column-description" />
+              <col className="column-courses" />
+              <col className="column-actions" />
+            </colgroup>
             <thead>
               <tr>
                 <th>DNI</th>
-                <th>Nombre completo</th>
-                <th>Descripción</th>
-                <th>Cursos</th>
-                <th>Contraseña</th>
-                <th>Acciones</th>
+                <th>NOMBRE COMPLETO</th>
+                <th>DESCRIPCIÓN</th>
+                <th>CURSOS</th>
+                <th className="actions-heading">ACCIONES</th>
               </tr>
             </thead>
             <tbody>
-              {data.map((d) => (
+              {filteredData.map((d) => (
                 <tr key={d.dni}>
                   <td>{d.dni}</td>
                   <td>
                     {editingDni === d.dni ? (
-                      <input className="edit-input" value={editData.nombre} onChange={e => setEditData({ ...editData, nombre: e.target.value })} />
-                    ) : d.nombre}
+                      <input
+                        className="edit-input"
+                        aria-label="Editar nombre completo"
+                        value={editData.nombre}
+                        onChange={event => setEditData({ ...editData, nombre: event.target.value })}
+                      />
+                    ) : <span className="teacher-name">{d.nombre}</span>}
                   </td>
                   <td>
                     {editingDni === d.dni ? (
-                      <input className="edit-input" value={editData.descripcion} onChange={e => setEditData({ ...editData, descripcion: e.target.value })} />
-                    ) : (d.descripcion || '')}
+                      <input
+                        className="edit-input"
+                        aria-label="Editar descripción"
+                        value={editData.descripcion}
+                        onChange={event => setEditData({ ...editData, descripcion: event.target.value })}
+                      />
+                    ) : d.descripcion ? (
+                      d.descripcion
+                    ) : (
+                      <span className="empty-description">Sin descripción</span>
+                    )}
                   </td>
                   <td>
                     {Array.isArray(asignadosByDni[d.dni]) ? (
@@ -279,26 +413,38 @@ function ListaDocentes() {
                         {asignadosByDni[d.dni].length > 0 ? (
                           asignadosByDni[d.dni].map(c => (
                             <span key={c.id}>
-                              {c.nombre}
-                              <button type="button" onClick={() => quitarAsignacionX(d.dni, c.id)} title="Quitar">
+                              {formatearNombreCurso(c.nombre)}
+                              <button
+                                type="button"
+                                onClick={() => quitarAsignacionX(d.dni, c.id)}
+                                title={`Quitar ${formatearNombreCurso(c.nombre)} de ${d.nombre}`}
+                                aria-label={`Quitar ${formatearNombreCurso(c.nombre)} de ${d.nombre}`}
+                              >
                                 <XCircle size={14} />
                               </button>
                             </span>
                           ))
                         ) : (
-                          <span>(Sin cursos)</span>
+                          <span className="empty-courses">Sin cursos asignados</span>
                         )}
-                        <button type="button" onClick={() => cerrarAsignados(d.dni)}>Cerrar</button>
+                        <button type="button" onClick={() => cerrarAsignados(d.dni)} title="Cerrar gestión de cursos">
+                          Cerrar
+                        </button>
                       </div>
                     ) : (
                       <div className="inline-actions">
-                        <span>{(d.cursos && d.cursos.trim()) ? d.cursos : 'Sin Cursos Asignados'}</span>
+                        <span className={d.cursos && d.cursos.trim() ? 'teacher-courses' : 'empty-courses'}>
+                          {(d.cursos && d.cursos.trim())
+                            ? formatearNombreCurso(d.cursos)
+                            : 'Sin cursos asignados'}
+                        </span>
                         {(d.cursos && d.cursos.trim()) && (
                           <button
                             type="button"
                             onClick={() => cargarAsignados(d.dni)}
                             disabled={!!loadingByDni[d.dni]}
-                            title={loadingByDni[d.dni] ? 'Cargando...' : 'Editar'}
+                            title={loadingByDni[d.dni] ? 'Cargando cursos asignados' : `Gestionar cursos de ${d.nombre}`}
+                            aria-label={loadingByDni[d.dni] ? 'Cargando cursos asignados' : `Gestionar cursos de ${d.nombre}`}
                           >
                             <Edit size={16} />
                           </button>
@@ -308,22 +454,19 @@ function ListaDocentes() {
                   </td>
                   <td>
                     {editingDni === d.dni ? (
-                      <input className="edit-input" value={editData.password} onChange={e => setEditData({ ...editData, password: e.target.value })} placeholder="Dejar vacío para no cambiar" />
-                    ) : (d.password || '')}
-                  </td>
-                  <td>
-                    {editingDni === d.dni ? (
                       <div className="edit-actions">
-                        <button type="button" onClick={guardarDocente} className="btn-save">Guardar</button>
-                        <button type="button" onClick={cancelarEdicion} className="btn-cancel">Cancelar</button>
+                        <button type="button" onClick={guardarDocente} className="btn-save" title="Guardar cambios del docente">Guardar</button>
+                        <button type="button" onClick={cancelarEdicion} className="btn-cancel" title="Descartar cambios">Cancelar</button>
                       </div>
                     ) : (
                       <div className="dropdown-wrapper">
-                        <button 
-                          type="button" 
-                          className="btn-menu" 
+                        <button
+                          type="button"
+                          className="btn-menu"
                           onClick={() => toggleMenu(d.dni)}
-                          title="Acciones"
+                          title={`Acciones de ${d.nombre}`}
+                          aria-label={`Acciones de ${d.nombre}`}
+                          aria-expanded={menuAbierto === d.dni}
                         >
                           <MoreVertical size={18} />
                         </button>
@@ -331,17 +474,38 @@ function ListaDocentes() {
                           <>
                             <div className="dropdown-backdrop" onClick={cerrarMenu}></div>
                             <div className="dropdown-menu-inline">
-                              <button type="button" onClick={() => { iniciarEdicion(d); cerrarMenu(); }}>
+                          <button
+                            type="button"
+                            title={`Editar datos de ${d.nombre}`}
+                            onClick={() => { iniciarEdicion(d); cerrarMenu(); }}
+                          >
                                 <Edit size={16} />
-                                <span>Editar</span>
+                            <span>Editar datos</span>
                               </button>
-                              <button type="button" onClick={() => { abrirModalAsignar(d.dni); cerrarMenu(); }}>
+                          <button
+                            type="button"
+                            title={`Gestionar cursos asignados de ${d.nombre}`}
+                            onClick={() => { abrirModalAsignar(d.dni); cerrarMenu(); }}
+                          >
                                 <UserPlus size={16} />
-                                <span>Asignar cursos</span>
+                            <span>Gestionar cursos</span>
+                          </button>
+                          <button
+                            type="button"
+                            title={`Cambiar contraseña de ${d.nombre}`}
+                            onClick={() => { abrirGestionCredenciales(d); cerrarMenu(); }}
+                          >
+                            <KeyRound size={16} />
+                            <span>Gestionar credenciales</span>
                               </button>
-                              <button type="button" onClick={() => { eliminarDocente(d.dni); cerrarMenu(); }} className="btn-danger">
+                          <button
+                            type="button"
+                            title={`Eliminar a ${d.nombre}`}
+                            onClick={() => { eliminarDocente(d); cerrarMenu(); }}
+                            className="btn-danger"
+                          >
                                 <Trash2 size={16} />
-                                <span>Eliminar</span>
+                            <span>Eliminar docente</span>
                               </button>
                             </div>
                           </>
@@ -351,9 +515,11 @@ function ListaDocentes() {
                   </td>
                 </tr>
               ))}
-              {data.length === 0 && (
+              {filteredData.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="empty-state">No hay docentes registrados.</td>
+                  <td colSpan={5} className="empty-state">
+                    {data.length === 0 ? 'No hay docentes registrados.' : 'No hay docentes que coincidan con la búsqueda.'}
+                  </td>
                 </tr>
               )}
             </tbody>
@@ -396,9 +562,10 @@ function ListaDocentes() {
                         });
                       }}
                     />
-                    <span style={{ flex: 1 }}>{c.nombre}</span>
+                    <span style={{ flex: 1 }}>{formatearNombreCurso(c.nombre)}</span>
                     <button 
                       type="button" 
+                      title={`Asignar ${formatearNombreCurso(c.nombre)} a ${modal.dni}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         asignarUno(c.id);
@@ -417,6 +584,60 @@ function ListaDocentes() {
               <button type="button" onClick={confirmarAsignacionMultiple} disabled={!modal.selectedIds || modal.selectedIds.length === 0}>Asignar seleccionados</button>
             </div>
           </div>
+        </div>
+      )}
+
+      {passwordModal.open && (
+        <div className="modal-overlay">
+          <form
+            className="modal-card credential-modal"
+            onSubmit={(event) => {
+              event.preventDefault();
+              guardarNuevaPassword();
+            }}
+          >
+            <div className="modal-icon info"><KeyRound size={28} aria-hidden="true" /></div>
+            <h4>Gestionar credenciales</h4>
+            <p>Establece una nueva contraseña para {passwordModal.nombre || passwordModal.dni}.</p>
+            <label htmlFor="teacher-new-password">Nueva contraseña</label>
+            <input
+              id="teacher-new-password"
+              type="password"
+              autoComplete="new-password"
+              value={passwordModal.password}
+              onChange={(event) => setPasswordModal(current => ({
+                ...current,
+                password: event.target.value,
+                error: ''
+              }))}
+              aria-invalid={Boolean(passwordModal.error)}
+              aria-describedby={passwordModal.error ? 'teacher-password-error' : undefined}
+            />
+            {passwordModal.error && (
+              <p id="teacher-password-error" className="status-error" role="alert">
+                {passwordModal.error}
+              </p>
+            )}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setPasswordModal({
+                  open: false,
+                  dni: '',
+                  nombre: '',
+                  password: '',
+                  error: '',
+                  loading: false
+                })}
+              >
+                Cancelar
+              </button>
+              <button type="submit" className="btn-primary" disabled={passwordModal.loading}>
+                {passwordModal.loading ? 'Guardando…' : 'Guardar contraseña'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

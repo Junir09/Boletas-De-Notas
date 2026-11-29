@@ -1,11 +1,175 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const { pool } = require('./db');
 
 const app = express();
-app.use(cors({ origin: '*'}));
+app.disable('x-powered-by');
+app.use(helmet());
+const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3000')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    return callback(new Error('Origen no permitido'));
+  },
+  credentials: true
+}));
 app.use(express.json());
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { ok: false, error: 'Demasiados intentos. Espera unos minutos.' }
+});
+
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET || JWT_SECRET.length < 32) {
+  throw new Error('JWT_SECRET debe configurarse con al menos 32 caracteres');
+}
+
+const ADMIN_USER = process.env.ADMIN_USER || 'user';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+if (!ADMIN_PASSWORD) {
+  throw new Error('ADMIN_PASSWORD debe configurarse');
+}
+
+function signToken(payload) {
+  return jwt.sign(payload, JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '8h' });
+}
+
+function validDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function validSchoolCalendar({ fecha_inicio, fecha_fin, bimestres }) {
+  if (!validDate(fecha_inicio) || !validDate(fecha_fin) || fecha_fin < fecha_inicio) return false;
+  if (!Array.isArray(bimestres) || bimestres.length !== 4) return false;
+  const ordered = [...bimestres].sort((a, b) => Number(a.numero) - Number(b.numero));
+  if (ordered.some((period, index) => Number(period.numero) !== index + 1)) return false;
+  if (ordered[0].fecha_inicio !== fecha_inicio || ordered[3].fecha_fin !== fecha_fin) return false;
+  for (let index = 0; index < ordered.length; index += 1) {
+    const period = ordered[index];
+    if (!validDate(period.fecha_inicio) || !validDate(period.fecha_fin) || period.fecha_fin < period.fecha_inicio) return false;
+    if (index > 0) {
+      const previousEnd = new Date(`${ordered[index - 1].fecha_fin}T00:00:00.000Z`).getTime();
+      const currentStart = new Date(`${period.fecha_inicio}T00:00:00.000Z`).getTime();
+      if (currentStart !== previousEnd + 86400000) return false;
+    }
+  }
+  return true;
+}
+
+function validPassingGrade(value) {
+  const grade = Number(value);
+  return Number.isFinite(grade) && grade >= 0 && grade <= 20;
+}
+
+function requireAuth(req, res, next) {
+  const header = String(req.headers.authorization || '');
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  if (!token) return res.status(401).json({ ok: false, error: 'Autenticación requerida' });
+  try {
+    req.auth = jwt.verify(token, JWT_SECRET);
+    return next();
+  } catch (_) {
+    return res.status(401).json({ ok: false, error: 'Sesión inválida o vencida' });
+  }
+}
+
+function requireRole(role) {
+  return (req, res, next) => {
+    if (!req.auth || !role.includes(req.auth.role)) {
+      return res.status(403).json({ ok: false, error: 'No tienes permisos para esta acción' });
+    }
+    return next();
+  };
+}
+
+async function requireAssignedCourse(req, res, next) {
+  if (!req.auth || req.auth.role !== 'docente') return next();
+  const courseId = Number(req.params.cursoId || req.params.id || req.body?.curso_id || 0);
+  if (!courseId) return res.status(400).json({ ok: false, error: 'Falta curso_id' });
+  try {
+    const [rows] = await pool.query(
+      'SELECT 1 FROM docente_curso WHERE CAST(dni AS UNSIGNED) = CAST(? AS UNSIGNED) AND curso_id = ? LIMIT 1',
+      [req.auth.dni, courseId]
+    );
+    if (!rows.length) return res.status(403).json({ ok: false, error: 'Curso no asignado al docente' });
+    return next();
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: 'Error al verificar asignación' });
+  }
+}
+
+async function requireAssignedActivity(req, res, next) {
+  if (!req.auth || req.auth.role !== 'docente') return next();
+  const activityId = Number(req.params.id || req.body?.actividad_id || 0);
+  if (!activityId) return res.status(400).json({ ok: false, error: 'Falta actividad_id' });
+  try {
+    const [rows] = await pool.query(`
+      SELECT 1
+      FROM curso_actividad ca
+      JOIN docente_curso dc ON dc.curso_id = ca.curso_id
+      WHERE ca.id = ? AND CAST(dc.dni AS UNSIGNED) = CAST(? AS UNSIGNED)
+      LIMIT 1
+    `, [activityId, req.auth.dni]);
+    if (!rows.length) return res.status(403).json({ ok: false, error: 'Actividad no asignada al docente' });
+    return next();
+  } catch (_) {
+    return res.status(500).json({ ok: false, error: 'Error al verificar asignación' });
+  }
+}
+
+app.use('/api', (req, res, next) => {
+  if (req.path.startsWith('/login/')) return next();
+
+  if (req.method === 'GET') {
+    const sensitiveRead = req.path === '/estudiantes'
+      || req.path === '/alumnos/inicio'
+      || req.path === '/admin/resumen'
+      || req.path.startsWith('/docentes')
+      || req.path.startsWith('/curso-actividades')
+      || req.path.startsWith('/actividad-notas')
+      || req.path.startsWith('/promedio-detalle')
+      || req.path.startsWith('/periodos-escolares')
+      || req.path.startsWith('/curso-grado')
+      || req.path === '/boleta-anual';
+    if (!sensitiveRead) return next();
+    return requireAuth(req, res, () => {
+      if (req.auth.role === 'docente') {
+        const match = req.path.match(/^\/docentes\/([^/]+)/);
+        if (match && decodeURIComponent(match[1]) !== req.auth.dni) {
+          return res.status(403).json({ ok: false, error: 'No puedes consultar otro docente' });
+        }
+      }
+      if (req.path === '/estudiantes') return requireRole(['admin', 'alumno'])(req, res, next);
+      if (req.path === '/alumnos/inicio') return requireRole(['alumno'])(req, res, next);
+      if (req.path === '/admin/resumen') return requireRole(['admin'])(req, res, next);
+      if (req.path.startsWith('/docentes')) return requireRole(['admin', 'docente', 'alumno'])(req, res, next);
+      if (req.path.startsWith('/periodos-escolares')) return requireRole(['admin', 'docente'])(req, res, next);
+      return requireRole(['admin', 'docente', 'alumno'])(req, res, next);
+    });
+  }
+
+  requireAuth(req, res, () => {
+    const teacherArea = req.path.startsWith('/curso-actividades')
+      || req.path.startsWith('/actividad-notas')
+      || req.path.startsWith('/promedio-detalle');
+    if (teacherArea) return requireRole(['admin', 'docente'])(req, res, next);
+    return requireRole(['admin'])(req, res, next);
+  });
+});
 
 async function ensureSchema() {
   try {
@@ -32,7 +196,7 @@ async function ensureSchema() {
   }
 }
 
-ensureSchema();
+if (process.env.NODE_ENV !== 'test') ensureSchema();
 
 async function ensureEstudianteGrado() {
   try {
@@ -52,7 +216,7 @@ async function ensureEstudianteGrado() {
     console.error('Ensure grado/seccion error:', e.message);
   }
 }
-ensureEstudianteGrado();
+if (process.env.NODE_ENV !== 'test') ensureEstudianteGrado();
 
 async function ensureGradosYSecciones() {
   try {
@@ -78,39 +242,73 @@ async function ensureGradosYSecciones() {
     console.error('Ensure grados/secciones error:', e.message);
   }
 }
-ensureGradosYSecciones();
+if (process.env.NODE_ENV !== 'test') ensureGradosYSecciones();
 
 async function ensureEstudiantesFK() {
   try {
     const [hasGradoId] = await pool.query('SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = "estudiantes" AND COLUMN_NAME = "grado_id"');
+    let addedGradoId = false;
     if ((hasGradoId[0] && hasGradoId[0].cnt) === 0) {
       await pool.query('ALTER TABLE estudiantes ADD COLUMN grado_id INT UNSIGNED NULL');
       await pool.query('CREATE INDEX idx_estudiantes_grado_id ON estudiantes (grado_id)');
+      addedGradoId = true;
     }
     const [hasSeccionId] = await pool.query('SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = "estudiantes" AND COLUMN_NAME = "seccion_id"');
+    let addedSeccionId = false;
     if ((hasSeccionId[0] && hasSeccionId[0].cnt) === 0) {
       await pool.query('ALTER TABLE estudiantes ADD COLUMN seccion_id INT UNSIGNED NULL');
       await pool.query('CREATE INDEX idx_estudiantes_seccion_id ON estudiantes (seccion_id)');
+      addedSeccionId = true;
     }
-    await pool.query(`
-      UPDATE estudiantes e
-      JOIN grados g ON CAST(SUBSTRING_INDEX(g.nombre, '°', 1) AS UNSIGNED) = e.grado
-      SET e.grado_id = g.id
-      WHERE e.grado IS NOT NULL AND e.grado_id IS NULL`);
-    await pool.query(`
-      UPDATE estudiantes e
-      JOIN secciones s ON s.nombre = e.seccion
-      SET e.seccion_id = s.id
-      WHERE e.seccion IS NOT NULL AND e.seccion_id IS NULL`);
+    if (addedGradoId) {
+      await pool.query(`
+        UPDATE estudiantes e
+        JOIN grados g ON CAST(SUBSTRING_INDEX(g.nombre, '°', 1) AS UNSIGNED) = e.grado
+        SET e.grado_id = g.id
+        WHERE e.grado IS NOT NULL AND e.grado_id IS NULL`);
+    }
+    if (addedSeccionId) {
+      await pool.query(`
+        UPDATE estudiantes e
+        JOIN secciones s ON s.nombre = e.seccion
+        SET e.seccion_id = s.id
+        WHERE e.seccion IS NOT NULL AND e.seccion_id IS NULL`);
+    }
   } catch (e) {
     console.error('Ensure estudiantes FK error:', e.message);
   }
 }
-ensureEstudiantesFK();
+if (process.env.NODE_ENV !== 'test') ensureEstudiantesFK();
 
 async function ensureActividades() {
   try {
-    await pool.query('CREATE TABLE IF NOT EXISTS curso_actividad (id INT UNSIGNED NOT NULL AUTO_INCREMENT, curso_id INT UNSIGNED NOT NULL, grado_id INT UNSIGNED NOT NULL, seccion_id INT UNSIGNED NULL, nombre VARCHAR(120) NOT NULL, orden INT UNSIGNED NOT NULL DEFAULT 1, created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (id), KEY idx_ca_curso (curso_id), KEY idx_ca_grado (grado_id), KEY idx_ca_seccion (seccion_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    await pool.query('CREATE TABLE IF NOT EXISTS cursos (id INT UNSIGNED NOT NULL AUTO_INCREMENT, nombre VARCHAR(120) NOT NULL, descripcion VARCHAR(255) NULL, PRIMARY KEY (id), UNIQUE KEY uniq_cursos_nombre (nombre)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    await pool.query('CREATE TABLE IF NOT EXISTS periodo_escolar (id INT UNSIGNED NOT NULL AUTO_INCREMENT, anio SMALLINT UNSIGNED NOT NULL, fecha_inicio DATE NOT NULL, fecha_fin DATE NOT NULL, promedio_minimo DECIMAL(5,2) NOT NULL DEFAULT 11, activo TINYINT(1) NOT NULL DEFAULT 1, cerrado TINYINT(1) NOT NULL DEFAULT 0, created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (id), UNIQUE KEY uniq_periodo_escolar_anio (anio)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    await pool.query('CREATE TABLE IF NOT EXISTS periodo_bimestre (id INT UNSIGNED NOT NULL AUTO_INCREMENT, periodo_escolar_id INT UNSIGNED NOT NULL, numero TINYINT UNSIGNED NOT NULL, fecha_inicio DATE NOT NULL, fecha_fin DATE NOT NULL, activo TINYINT(1) NOT NULL DEFAULT 1, cerrado TINYINT(1) NOT NULL DEFAULT 0, PRIMARY KEY (id), UNIQUE KEY uniq_periodo_escolar_bimestre (periodo_escolar_id, numero), CONSTRAINT fk_bimestre_periodo_escolar FOREIGN KEY (periodo_escolar_id) REFERENCES periodo_escolar (id) ON DELETE CASCADE ON UPDATE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    await pool.query('CREATE TABLE IF NOT EXISTS curso_competencia (id INT UNSIGNED NOT NULL AUTO_INCREMENT, curso_id INT UNSIGNED NOT NULL, nombre VARCHAR(180) NOT NULL, orden TINYINT UNSIGNED NOT NULL, created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (id), UNIQUE KEY uniq_curso_competencia_nombre (curso_id, nombre), UNIQUE KEY uniq_curso_competencia_orden (curso_id, orden), CONSTRAINT fk_competencia_curso FOREIGN KEY (curso_id) REFERENCES cursos (id) ON DELETE CASCADE ON UPDATE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    await pool.query('CREATE TABLE IF NOT EXISTS curso_actividad (id INT UNSIGNED NOT NULL AUTO_INCREMENT, curso_id INT UNSIGNED NOT NULL, grado_id INT UNSIGNED NOT NULL, seccion_id INT UNSIGNED NULL, periodo_escolar_id INT UNSIGNED NULL, competencia_id INT UNSIGNED NULL, nombre VARCHAR(120) NOT NULL, orden INT UNSIGNED NOT NULL DEFAULT 1, tipo VARCHAR(20) NOT NULL DEFAULT "actividad", bimestre TINYINT UNSIGNED NULL, created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (id), KEY idx_ca_curso (curso_id), KEY idx_ca_grado (grado_id), KEY idx_ca_seccion (seccion_id), KEY idx_ca_periodo_escolar (periodo_escolar_id), KEY idx_ca_competencia (competencia_id), CONSTRAINT fk_curso_actividad_periodo FOREIGN KEY (periodo_escolar_id) REFERENCES periodo_escolar (id) ON DELETE SET NULL ON UPDATE CASCADE, CONSTRAINT fk_ca_competencia FOREIGN KEY (competencia_id) REFERENCES curso_competencia (id) ON DELETE SET NULL ON UPDATE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    const [activityColumns] = await pool.query('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = "curso_actividad"');
+    const activityColumnNames = new Set(activityColumns.map((column) => column.COLUMN_NAME));
+    if (!activityColumnNames.has('tipo')) {
+      await pool.query('ALTER TABLE curso_actividad ADD COLUMN tipo VARCHAR(20) NOT NULL DEFAULT "actividad"');
+    }
+    if (!activityColumnNames.has('bimestre')) {
+      await pool.query('ALTER TABLE curso_actividad ADD COLUMN bimestre TINYINT UNSIGNED NULL');
+    }
+    if (!activityColumnNames.has('periodo_escolar_id')) {
+      await pool.query('ALTER TABLE curso_actividad ADD COLUMN periodo_escolar_id INT UNSIGNED NULL, ADD INDEX idx_ca_periodo_escolar (periodo_escolar_id)');
+    }
+    if (!activityColumnNames.has('competencia_id')) {
+      await pool.query('ALTER TABLE curso_actividad ADD COLUMN competencia_id INT UNSIGNED NULL, ADD INDEX idx_ca_competencia (competencia_id)');
+    }
+    const [activityConstraints] = await pool.query('SELECT CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = "curso_actividad" AND COLUMN_NAME = "periodo_escolar_id" AND REFERENCED_TABLE_NAME = "periodo_escolar"');
+    if (!activityConstraints.length) {
+      await pool.query('ALTER TABLE curso_actividad ADD CONSTRAINT fk_curso_actividad_periodo FOREIGN KEY (periodo_escolar_id) REFERENCES periodo_escolar (id) ON DELETE SET NULL ON UPDATE CASCADE');
+    }
+    const [competencyConstraints] = await pool.query('SELECT CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = "curso_actividad" AND COLUMN_NAME = "competencia_id" AND REFERENCED_TABLE_NAME = "curso_competencia"');
+    if (!competencyConstraints.length) {
+      await pool.query('ALTER TABLE curso_actividad ADD CONSTRAINT fk_ca_competencia FOREIGN KEY (competencia_id) REFERENCES curso_competencia (id) ON DELETE SET NULL ON UPDATE CASCADE');
+    }
     await pool.query('CREATE TABLE IF NOT EXISTS actividad_nota (id INT UNSIGNED NOT NULL AUTO_INCREMENT, actividad_id INT UNSIGNED NOT NULL, estudiante_dni VARCHAR(20) NOT NULL, nota DECIMAL(5,2) NULL, created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY (id), UNIQUE KEY uniq_act_est (actividad_id, estudiante_dni), KEY idx_an_actividad (actividad_id), KEY idx_an_estudiante (estudiante_dni)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
     await pool.query('CREATE TABLE IF NOT EXISTS nota_historial (id INT UNSIGNED NOT NULL AUTO_INCREMENT, nota_id INT UNSIGNED NOT NULL, valor_anterior DECIMAL(5,2) NULL, valor_nuevo DECIMAL(5,2) NULL, fecha TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (id), KEY idx_nh_nota (nota_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
     
@@ -126,7 +324,290 @@ async function ensureActividades() {
     console.error('Ensure actividades error:', e.message);
   }
 }
-ensureActividades();
+if (process.env.NODE_ENV !== 'test') ensureActividades();
+
+async function fetchSchoolYears() {
+  const [years] = await pool.query(`
+    SELECT id, anio, DATE_FORMAT(fecha_inicio, '%Y-%m-%d') AS fecha_inicio,
+           DATE_FORMAT(fecha_fin, '%Y-%m-%d') AS fecha_fin, promedio_minimo,
+           activo, cerrado
+    FROM periodo_escolar
+    ORDER BY anio DESC
+  `);
+  const [periods] = await pool.query(`
+    SELECT id, periodo_escolar_id, numero,
+           DATE_FORMAT(fecha_inicio, '%Y-%m-%d') AS fecha_inicio,
+           DATE_FORMAT(fecha_fin, '%Y-%m-%d') AS fecha_fin, activo, cerrado
+    FROM periodo_bimestre
+    ORDER BY periodo_escolar_id, numero
+  `);
+  const periodsByYear = new Map();
+  for (const period of periods) {
+    if (!periodsByYear.has(Number(period.periodo_escolar_id))) periodsByYear.set(Number(period.periodo_escolar_id), []);
+    periodsByYear.get(Number(period.periodo_escolar_id)).push(period);
+  }
+  return years.map((year) => ({
+    ...year,
+    bimestres: periodsByYear.get(Number(year.id)) || []
+  }));
+}
+
+async function getActiveSchoolYear() {
+  const [rows] = await pool.query(
+    'SELECT id FROM periodo_escolar WHERE activo = 1 AND cerrado = 0 ORDER BY id DESC LIMIT 1'
+  );
+  return rows[0] || null;
+}
+
+async function requireOpenActivityPeriod(activityId, res, allowUnassigned = false) {
+  const [rows] = await pool.query(`
+    SELECT ca.id, ca.tipo, ca.bimestre, ca.periodo_escolar_id, ca.competencia_id,
+           pe.activo AS anio_activo, pe.cerrado AS anio_cerrado,
+           pb.activo AS bimestre_activo, pb.cerrado AS bimestre_cerrado
+    FROM curso_actividad ca
+    LEFT JOIN periodo_escolar pe ON pe.id = ca.periodo_escolar_id
+    LEFT JOIN periodo_bimestre pb
+      ON pb.periodo_escolar_id = ca.periodo_escolar_id AND pb.numero = ca.bimestre
+    WHERE ca.id = ?
+    LIMIT 1
+  `, [activityId]);
+  if (!rows.length) {
+    res.status(404).json({ ok: false, error: 'Actividad no existe' });
+    return null;
+  }
+  const activity = rows[0];
+  if (!activity.periodo_escolar_id || !activity.anio_activo || activity.anio_cerrado) {
+    res.status(403).json({ ok: false, error: 'El año escolar no está activo para registrar cambios' });
+    return null;
+  }
+  if (activity.tipo !== 'anual' && !activity.bimestre && allowUnassigned) return activity;
+  if (activity.tipo !== 'anual' && (
+    !activity.bimestre || !activity.bimestre_activo || activity.bimestre_cerrado
+  )) {
+    res.status(403).json({ ok: false, error: 'El bimestre está desactivado o cerrado; no se pueden modificar sus notas' });
+    return null;
+  }
+  return activity;
+}
+
+app.get('/api/periodos-escolares/activo', async (req, res) => {
+  try {
+    const years = await fetchSchoolYears();
+    const current = years.find((year) => Boolean(year.activo) && !Boolean(year.cerrado)) || null;
+    return res.json({ ok: true, data: current });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.get('/api/periodos-escolares', async (req, res) => {
+  try {
+    const years = await fetchSchoolYears();
+    return res.json({ ok: true, data: years });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.post('/api/periodos-escolares', async (req, res) => {
+  const { anio, fecha_inicio, fecha_fin, promedio_minimo, bimestres } = req.body || {};
+  const year = Number(anio);
+  if (!Number.isInteger(year) || year < 1000 || year > 9999) {
+    return res.status(400).json({ ok: false, error: 'Ingresa un año válido' });
+  }
+  if (!validSchoolCalendar({ fecha_inicio, fecha_fin, bimestres })) {
+    return res.status(400).json({ ok: false, error: 'Los cuatro bimestres deben cubrir el rango anual sin espacios ni cruces' });
+  }
+  if (!validPassingGrade(promedio_minimo)) {
+    return res.status(400).json({ ok: false, error: 'El promedio mínimo debe estar entre 0 y 20' });
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [existing] = await conn.query('SELECT id FROM periodo_escolar WHERE anio = ? LIMIT 1', [year]);
+    if (existing.length) {
+      await conn.rollback();
+      return res.status(409).json({ ok: false, error: 'Ese año ya está registrado' });
+    }
+    await conn.query('UPDATE periodo_escolar SET activo = 0 WHERE activo = 1');
+    const [insertedYear] = await conn.query(
+      'INSERT INTO periodo_escolar (anio, fecha_inicio, fecha_fin, promedio_minimo, activo) VALUES (?, ?, ?, ?, 1)',
+      [year, fecha_inicio, fecha_fin, Number(promedio_minimo)]
+    );
+    const yearId = insertedYear.insertId;
+    const values = [...bimestres]
+      .sort((a, b) => Number(a.numero) - Number(b.numero))
+      .map((period) => [yearId, Number(period.numero), period.fecha_inicio, period.fecha_fin]);
+    await conn.query(
+      'INSERT INTO periodo_bimestre (periodo_escolar_id, numero, fecha_inicio, fecha_fin, activo) VALUES ?',
+      [values.map(([periodId, number, start, end]) => [periodId, number, start, end, 1])]
+    );
+    await conn.query(
+      'UPDATE curso_actividad SET periodo_escolar_id = ? WHERE periodo_escolar_id IS NULL',
+      [yearId]
+    );
+    await conn.commit();
+    return res.status(201).json({ ok: true, id: yearId });
+  } catch (e) {
+    await conn.rollback();
+    if (e && e.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ ok: false, error: 'Ese año ya está registrado' });
+    }
+    return res.status(500).json({ ok: false, error: e.message });
+  } finally {
+    conn.release();
+  }
+});
+
+app.put('/api/periodos-escolares/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  const { fecha_inicio, fecha_fin, promedio_minimo, bimestres } = req.body || {};
+  if (!id) return res.status(400).json({ ok: false, error: 'Falta el identificador del año' });
+  if (!validSchoolCalendar({ fecha_inicio, fecha_fin, bimestres })) {
+    return res.status(400).json({ ok: false, error: 'Los cuatro bimestres deben cubrir el rango anual sin espacios ni cruces' });
+  }
+  if (!validPassingGrade(promedio_minimo)) {
+    return res.status(400).json({ ok: false, error: 'El promedio mínimo debe estar entre 0 y 20' });
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [years] = await conn.query('SELECT cerrado FROM periodo_escolar WHERE id = ? FOR UPDATE', [id]);
+    if (!years.length) {
+      await conn.rollback();
+      return res.status(404).json({ ok: false, error: 'Año escolar no existe' });
+    }
+    if (Boolean(years[0].cerrado)) {
+      await conn.rollback();
+      return res.status(409).json({ ok: false, error: 'El año escolar está cerrado' });
+    }
+    const [currentPeriods] = await conn.query(
+      'SELECT numero, DATE_FORMAT(fecha_inicio, "%Y-%m-%d") AS fecha_inicio, DATE_FORMAT(fecha_fin, "%Y-%m-%d") AS fecha_fin, cerrado FROM periodo_bimestre WHERE periodo_escolar_id = ? ORDER BY numero',
+      [id]
+    );
+    const hasClosedPeriods = currentPeriods.some((period) => Boolean(period.cerrado));
+    const datesChanged = currentPeriods.some((period) => {
+      const updated = bimestres.find((item) => Number(item.numero) === Number(period.numero));
+      return !updated || updated.fecha_inicio !== period.fecha_inicio || updated.fecha_fin !== period.fecha_fin;
+    });
+    if (hasClosedPeriods && datesChanged) {
+      await conn.rollback();
+      return res.status(409).json({ ok: false, error: 'No se pueden cambiar fechas después de cerrar un bimestre' });
+    }
+    await conn.query(
+      'UPDATE periodo_escolar SET fecha_inicio = ?, fecha_fin = ?, promedio_minimo = ? WHERE id = ?',
+      [fecha_inicio, fecha_fin, Number(promedio_minimo), id]
+    );
+    for (const period of bimestres) {
+      await conn.query(
+        'UPDATE periodo_bimestre SET fecha_inicio = ?, fecha_fin = ? WHERE periodo_escolar_id = ? AND numero = ?',
+        [period.fecha_inicio, period.fecha_fin, id, Number(period.numero)]
+      );
+    }
+    await conn.commit();
+    return res.json({ ok: true });
+  } catch (e) {
+    await conn.rollback();
+    return res.status(500).json({ ok: false, error: e.message });
+  } finally {
+    conn.release();
+  }
+});
+
+app.put('/api/periodos-escolares/:id/activar', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!id) return res.status(400).json({ ok: false, error: 'Falta el identificador del año' });
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [years] = await conn.query('SELECT cerrado FROM periodo_escolar WHERE id = ? FOR UPDATE', [id]);
+    if (!years.length) {
+      await conn.rollback();
+      return res.status(404).json({ ok: false, error: 'Año escolar no existe' });
+    }
+    if (Boolean(years[0].cerrado)) {
+      await conn.rollback();
+      return res.status(409).json({ ok: false, error: 'El año escolar está cerrado permanentemente' });
+    }
+    await conn.query('UPDATE periodo_escolar SET activo = 0 WHERE activo = 1');
+    await conn.query('UPDATE periodo_escolar SET activo = 1 WHERE id = ?', [id]);
+    await conn.commit();
+    return res.json({ ok: true });
+  } catch (e) {
+    await conn.rollback();
+    return res.status(500).json({ ok: false, error: e.message });
+  } finally {
+    conn.release();
+  }
+});
+
+app.put('/api/periodos-escolares/:id/bimestres/:numero', async (req, res) => {
+  const id = Number(req.params.id);
+  const numero = Number(req.params.numero);
+  const activo = req.body?.activo;
+  if (!id || !Number.isInteger(numero) || numero < 1 || numero > 4 || typeof activo !== 'boolean') {
+    return res.status(400).json({ ok: false, error: 'Datos del bimestre inválidos' });
+  }
+  try {
+    const [periods] = await pool.query(
+      'SELECT b.id, b.cerrado, p.cerrado AS anio_cerrado FROM periodo_bimestre b JOIN periodo_escolar p ON p.id = b.periodo_escolar_id WHERE b.periodo_escolar_id = ? AND b.numero = ? LIMIT 1',
+      [id, numero]
+    );
+    if (!periods.length) return res.status(404).json({ ok: false, error: 'Bimestre no existe' });
+    if (Boolean(periods[0].cerrado) || Boolean(periods[0].anio_cerrado)) {
+      return res.status(409).json({ ok: false, error: 'El bimestre cerrado no se puede reactivar ni modificar' });
+    }
+    await pool.query('UPDATE periodo_bimestre SET activo = ? WHERE id = ?', [activo ? 1 : 0, periods[0].id]);
+    return res.json({ ok: true });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.post('/api/periodos-escolares/:id/bimestres/:numero/cerrar', async (req, res) => {
+  const id = Number(req.params.id);
+  const numero = Number(req.params.numero);
+  if (!id || !Number.isInteger(numero) || numero < 1 || numero > 4) {
+    return res.status(400).json({ ok: false, error: 'Datos del bimestre inválidos' });
+  }
+  try {
+    const [periods] = await pool.query(
+      'SELECT b.id, b.cerrado, p.cerrado AS anio_cerrado FROM periodo_bimestre b JOIN periodo_escolar p ON p.id = b.periodo_escolar_id WHERE b.periodo_escolar_id = ? AND b.numero = ? LIMIT 1',
+      [id, numero]
+    );
+    if (!periods.length) return res.status(404).json({ ok: false, error: 'Bimestre no existe' });
+    if (Boolean(periods[0].cerrado) || Boolean(periods[0].anio_cerrado)) {
+      return res.status(409).json({ ok: false, error: 'El bimestre ya está cerrado permanentemente' });
+    }
+    await pool.query('UPDATE periodo_bimestre SET cerrado = 1, activo = 0 WHERE id = ?', [periods[0].id]);
+    return res.json({ ok: true });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.post('/api/periodos-escolares/:id/cerrar', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!id) return res.status(400).json({ ok: false, error: 'Falta el identificador del año' });
+  try {
+    const [years] = await pool.query('SELECT cerrado FROM periodo_escolar WHERE id = ? LIMIT 1', [id]);
+    if (!years.length) return res.status(404).json({ ok: false, error: 'Año escolar no existe' });
+    if (Boolean(years[0].cerrado)) return res.status(409).json({ ok: false, error: 'El año ya está cerrado permanentemente' });
+    const [periods] = await pool.query(
+      'SELECT COUNT(*) AS total, SUM(cerrado = 1) AS cerrados FROM periodo_bimestre WHERE periodo_escolar_id = ?',
+      [id]
+    );
+    if (Number(periods[0].total) !== 4 || Number(periods[0].cerrados) !== 4) {
+      return res.status(409).json({ ok: false, error: 'Debes cerrar los cuatro bimestres antes de cerrar el año' });
+    }
+    await pool.query('UPDATE periodo_escolar SET cerrado = 1, activo = 0 WHERE id = ?', [id]);
+    return res.json({ ok: true });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
+  }
+});
 
 // Healthcheck
 // app.get('/', (req, res) => {
@@ -136,7 +617,7 @@ ensureActividades();
 // Docentes
 app.get('/api/docentes', async (req, res) => {
   try {
-    const sql = 'SELECT d.dni, d.nombre, d.descripcion, d.password, x.cursos FROM docente d LEFT JOIN (SELECT dc.dni, GROUP_CONCAT(c.nombre ORDER BY c.nombre SEPARATOR ", ") AS cursos FROM docente_curso dc JOIN cursos c ON c.id = dc.curso_id GROUP BY dc.dni) x ON x.dni COLLATE utf8mb4_unicode_ci = d.dni COLLATE utf8mb4_unicode_ci ORDER BY d.nombre';
+    const sql = 'SELECT d.dni, d.nombre, d.descripcion, x.cursos FROM docente d LEFT JOIN (SELECT dc.dni, GROUP_CONCAT(c.nombre ORDER BY c.nombre SEPARATOR ", ") AS cursos FROM docente_curso dc JOIN cursos c ON c.id = dc.curso_id GROUP BY dc.dni) x ON x.dni COLLATE utf8mb4_unicode_ci = d.dni COLLATE utf8mb4_unicode_ci ORDER BY d.nombre';
     const [rows] = await pool.query(sql);
     res.json({ ok: true, data: rows });
   } catch (e) {
@@ -218,13 +699,15 @@ app.get('/api/promedio-detalle', async (req, res) => {
   const seccionId = req.query.seccion_id ? Number(req.query.seccion_id) : null;
   if (!cursoId || !gradoId) return res.status(400).json({ ok: false, error: 'Falta curso_id o grado_id' });
   try {
+    const activeYear = await getActiveSchoolYear();
+    if (!activeYear) return res.json({ ok: true, data: [] });
     let sql = `
       SELECT pd.promedio_id, pd.actividad_id
       FROM promedio_detalle pd
       JOIN curso_actividad ca ON ca.id = pd.promedio_id
-      WHERE ca.curso_id = ? AND ca.grado_id = ?
+      WHERE ca.curso_id = ? AND ca.grado_id = ? AND ca.periodo_escolar_id = ?
     `;
-    const params = [cursoId, gradoId];
+    const params = [cursoId, gradoId, activeYear.id];
     if (seccionId) { sql += ' AND ca.seccion_id = ?'; params.push(seccionId); }
     else { sql += ' AND ca.seccion_id IS NULL'; }
     const [rows] = await pool.query(sql, params);
@@ -234,14 +717,62 @@ app.get('/api/promedio-detalle', async (req, res) => {
   }
 });
 
-app.post('/api/promedio-detalle', async (req, res) => {
+app.post('/api/promedio-detalle', async (req, res, next) => {
+  if (req.auth?.role === 'docente') req.body.actividad_id = req.body.promedio_id;
+  return requireAssignedActivity(req, res, next);
+}, async (req, res) => {
   const { promedio_id, actividades_ids } = req.body;
-  if (!promedio_id || !Array.isArray(actividades_ids)) return res.status(400).json({ ok: false, error: 'Datos inválidos' });
+  const promedioId = Number(promedio_id);
+  const activityIds = Array.isArray(actividades_ids) ? [...new Set(actividades_ids.map(Number))] : [];
+  if (!promedioId || !activityIds.length || activityIds.some((id) => !Number.isInteger(id) || id <= 0)) {
+    return res.status(400).json({ ok: false, error: 'Datos inválidos' });
+  }
   try {
-    const values = actividades_ids.map(aid => [promedio_id, aid]);
-    if (values.length > 0) {
-      await pool.query('INSERT IGNORE INTO promedio_detalle (promedio_id, actividad_id) VALUES ?', [values]);
+    const activeYear = await getActiveSchoolYear();
+    if (!activeYear) return res.status(409).json({ ok: false, error: 'No hay un año escolar activo' });
+    const [promedios] = await pool.query(
+      'SELECT id, curso_id, grado_id, seccion_id, periodo_escolar_id, competencia_id, tipo, bimestre FROM curso_actividad WHERE id = ? LIMIT 1',
+      [promedioId]
+    );
+    if (!promedios.length || !['bimestre', 'anual'].includes(promedios[0].tipo)) {
+      return res.status(400).json({ ok: false, error: 'El destino no es un promedio válido' });
     }
+    const promedio = promedios[0];
+    if (!promedio.competencia_id) {
+      return res.status(400).json({ ok: false, error: 'El promedio debe pertenecer a una competencia' });
+    }
+    if (Number(promedio.periodo_escolar_id) !== Number(activeYear.id)) {
+      return res.status(403).json({ ok: false, error: 'El promedio no pertenece al año escolar activo' });
+    }
+    if (!await requireOpenActivityPeriod(promedioId, res)) return;
+    const [sources] = await pool.query(
+      'SELECT id, curso_id, grado_id, seccion_id, periodo_escolar_id, competencia_id, tipo, bimestre FROM curso_actividad WHERE id IN (?)',
+      [activityIds]
+    );
+    if (sources.length !== activityIds.length || sources.some((source) => (
+      Number(source.curso_id) !== Number(promedio.curso_id)
+      || Number(source.grado_id) !== Number(promedio.grado_id)
+      || String(source.seccion_id || '') !== String(promedio.seccion_id || '')
+      || Number(source.periodo_escolar_id) !== Number(promedio.periodo_escolar_id)
+      || Number(source.competencia_id) !== Number(promedio.competencia_id)
+    ))) {
+      return res.status(400).json({ ok: false, error: 'Las actividades y el promedio deben pertenecer a la misma competencia, curso, grado y sección' });
+    }
+    if (promedio.tipo === 'bimestre' && sources.some((source) => (
+      source.tipo !== 'actividad' || Number(source.bimestre) !== Number(promedio.bimestre)
+    ))) {
+      return res.status(400).json({ ok: false, error: 'El promedio bimestral solo puede incluir actividades de su mismo bimestre' });
+    }
+    if (promedio.tipo === 'anual' && (
+      sources.length !== 4
+      || sources.some((source) => source.tipo !== 'bimestre')
+      || sources.some((source) => Number(source.bimestre) < 1 || Number(source.bimestre) > 4)
+      || new Set(sources.map((source) => Number(source.bimestre))).size !== 4
+    )) {
+      return res.status(400).json({ ok: false, error: 'El promedio anual debe incluir los 4 promedios bimestrales' });
+    }
+    const values = activityIds.map((activityId) => [promedioId, activityId]);
+    await pool.query('INSERT IGNORE INTO promedio_detalle (promedio_id, actividad_id) VALUES ?', [values]);
     res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
@@ -259,7 +790,7 @@ app.get('/api/docentes/:dni/cursos/:cursoId/estudiantes', async (req, res) => {
     const gradoId = req.query && req.query.grado_id ? Number(req.query.grado_id) : null;
     const seccionId = req.query && req.query.seccion_id ? Number(req.query.seccion_id) : null;
     let sql = `
-      SELECT DISTINCT e.dni, e.apellidos, e.nombres, e.grado, e.seccion
+      SELECT DISTINCT e.dni, e.apellidos, e.nombres, e.grado, e.seccion, e.grado_id, e.seccion_id
       FROM estudiantes e
       JOIN curso_grado cg
         ON e.grado_id = cg.grado_id AND (cg.seccion_id IS NULL OR e.seccion_id = cg.seccion_id)
@@ -300,10 +831,20 @@ app.get('/api/curso-actividades', async (req, res) => {
   const seccionId = req.query.seccion_id ? Number(req.query.seccion_id) : null;
   if (!cursoId || !gradoId) return res.status(400).json({ ok: false, error: 'Falta curso_id o grado_id' });
   try {
-    const params = [cursoId, gradoId];
-    let sql = 'SELECT id, nombre, orden, created_at FROM curso_actividad WHERE curso_id = ? AND grado_id = ?';
-    if (seccionId) { sql += ' AND seccion_id = ?'; params.push(seccionId); } else { sql += ' AND seccion_id IS NULL'; }
-    sql += ' ORDER BY orden, id';
+    const activeYear = await getActiveSchoolYear();
+    if (!activeYear) return res.json({ ok: true, data: [] });
+    const params = [cursoId, gradoId, activeYear.id];
+    let sql = `
+      SELECT ca.id, ca.nombre, ca.orden, ca.tipo, ca.bimestre, ca.periodo_escolar_id,
+             pe.anio, pe.promedio_minimo,
+             ca.competencia_id, cc.nombre AS competencia_nombre, ca.created_at
+      FROM curso_actividad ca
+      LEFT JOIN curso_competencia cc ON cc.id = ca.competencia_id
+      LEFT JOIN periodo_escolar pe ON pe.id = ca.periodo_escolar_id
+      WHERE ca.curso_id = ? AND ca.grado_id = ? AND ca.periodo_escolar_id = ?
+    `;
+    if (seccionId) { sql += ' AND ca.seccion_id = ?'; params.push(seccionId); } else { sql += ' AND ca.seccion_id IS NULL'; }
+    sql += ' ORDER BY ca.orden, ca.id';
     const [rows] = await pool.query(sql, params);
     res.json({ ok: true, data: rows });
   } catch (e) {
@@ -311,27 +852,120 @@ app.get('/api/curso-actividades', async (req, res) => {
   }
 });
 
-app.post('/api/curso-actividades', async (req, res) => {
+app.post('/api/curso-actividades', async (req, res, next) => requireAssignedCourse(req, res, next), async (req, res) => {
   const { curso_id, grado_id, seccion_id, nombre } = req.body || {};
   const c = Number(curso_id || 0);
   const g = Number(grado_id || 0);
   const s = seccion_id ? Number(seccion_id) : null;
   const n = String(nombre || '').trim();
+  const tipo = String(req.body?.tipo || 'actividad');
+  const bimestre = req.body?.bimestre == null ? null : Number(req.body.bimestre);
+  const competenciaId = Number(req.body?.competencia_id || 0);
   if (!c || !g || !n) return res.status(400).json({ ok: false, error: 'Faltan datos' });
+  if (!['actividad', 'bimestre', 'anual'].includes(tipo)) {
+    return res.status(400).json({ ok: false, error: 'Tipo de actividad inválido' });
+  }
+  if ((tipo === 'actividad' || tipo === 'bimestre') && (!Number.isInteger(bimestre) || bimestre < 1 || bimestre > 4)) {
+    return res.status(400).json({ ok: false, error: 'El bimestre debe estar entre 1 y 4' });
+  }
+  if (tipo === 'anual' && bimestre !== null) {
+    return res.status(400).json({ ok: false, error: 'El promedio anual no pertenece a un bimestre' });
+  }
+  if (!Number.isInteger(competenciaId) || competenciaId < 1) {
+    return res.status(400).json({ ok: false, error: 'Selecciona la competencia de la actividad o promedio' });
+  }
   try {
-    const [ord] = await pool.query('SELECT COALESCE(MAX(orden),0)+1 AS next FROM curso_actividad WHERE curso_id = ? AND grado_id = ? AND ' + (s ? 'seccion_id = ?' : 'seccion_id IS NULL'), s ? [c, g, s] : [c, g]);
+    const activeYear = await getActiveSchoolYear();
+    if (!activeYear) return res.status(409).json({ ok: false, error: 'Primero registra y activa un año escolar' });
+    const [competencies] = await pool.query(
+      'SELECT id FROM curso_competencia WHERE id = ? AND curso_id = ? LIMIT 1',
+      [competenciaId, c]
+    );
+    if (!competencies.length) return res.status(400).json({ ok: false, error: 'La competencia no pertenece al curso seleccionado' });
+    if (tipo !== 'anual') {
+      const [periods] = await pool.query(
+        'SELECT activo, cerrado FROM periodo_bimestre WHERE periodo_escolar_id = ? AND numero = ? LIMIT 1',
+        [activeYear.id, bimestre]
+      );
+      if (!periods.length || !periods[0].activo || periods[0].cerrado) {
+        return res.status(403).json({ ok: false, error: 'El bimestre está desactivado o cerrado' });
+      }
+    }
+    const sectionClause = s ? 'seccion_id = ?' : 'seccion_id IS NULL';
+    const sectionParams = s ? [c, g, s] : [c, g];
+    if (tipo !== 'actividad') {
+      const [existingRows] = await pool.query(
+        `SELECT id FROM curso_actividad WHERE curso_id = ? AND grado_id = ? AND ${sectionClause} AND periodo_escolar_id = ? AND competencia_id = ? AND tipo = ? AND ${tipo === 'anual' ? 'bimestre IS NULL' : 'bimestre = ?'} LIMIT 1`,
+        [...sectionParams, activeYear.id, competenciaId, tipo, ...(tipo === 'bimestre' ? [bimestre] : [])]
+      );
+      if (existingRows.length) {
+        return res.status(409).json({ ok: false, error: tipo === 'anual' ? 'El promedio anual ya existe' : 'El promedio de este bimestre ya existe' });
+      }
+      if (tipo === 'anual') {
+        const [periodRows] = await pool.query(
+          `SELECT COUNT(DISTINCT bimestre) AS total FROM curso_actividad WHERE curso_id = ? AND grado_id = ? AND ${sectionClause} AND periodo_escolar_id = ? AND competencia_id = ? AND tipo = 'bimestre' AND bimestre BETWEEN 1 AND 4`,
+          [...sectionParams, activeYear.id, competenciaId]
+        );
+        if (Number(periodRows[0].total) !== 4) {
+          return res.status(409).json({ ok: false, error: 'Primero debes calcular los 4 promedios bimestrales' });
+        }
+      }
+    }
+    const [ord] = await pool.query('SELECT COALESCE(MAX(orden),0)+1 AS next FROM curso_actividad WHERE curso_id = ? AND grado_id = ? AND ' + sectionClause + ' AND periodo_escolar_id = ?', [...sectionParams, activeYear.id]);
     const next = (ord[0] && ord[0].next) ? Number(ord[0].next) : 1;
-    const [ins] = await pool.query('INSERT INTO curso_actividad (curso_id, grado_id, seccion_id, nombre, orden) VALUES (?,?,?,?,?)', [c, g, s, n, next]);
+    const [ins] = await pool.query('INSERT INTO curso_actividad (curso_id, grado_id, seccion_id, periodo_escolar_id, competencia_id, nombre, orden, tipo, bimestre) VALUES (?,?,?,?,?,?,?,?,?)', [c, g, s, activeYear.id, competenciaId, n, next, tipo, bimestre]);
     res.json({ ok: true, id: ins.insertId, orden: next });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }
 });
 
-app.delete('/api/curso-actividades/:id', async (req, res) => {
+app.put('/api/curso-actividades/:id/bimestre', async (req, res, next) => requireAssignedActivity(req, res, next), async (req, res) => {
+  const activityId = Number(req.params.id || 0);
+  const bimestre = Number(req.body?.bimestre);
+  const competenciaId = Number(req.body?.competencia_id || 0);
+  if (!activityId || !Number.isInteger(bimestre) || bimestre < 1 || bimestre > 4 || !Number.isInteger(competenciaId) || competenciaId < 1) {
+    return res.status(400).json({ ok: false, error: 'Actividad, bimestre o competencia inválidos' });
+  }
+  try {
+    const activeYear = await getActiveSchoolYear();
+    if (!activeYear) return res.status(409).json({ ok: false, error: 'No hay un año escolar activo' });
+    const [periods] = await pool.query(
+      'SELECT activo, cerrado FROM periodo_bimestre WHERE periodo_escolar_id = ? AND numero = ? LIMIT 1',
+      [activeYear.id, bimestre]
+    );
+    if (!periods.length || !periods[0].activo || periods[0].cerrado) {
+      return res.status(403).json({ ok: false, error: 'El bimestre está desactivado o cerrado' });
+    }
+    const [activities] = await pool.query(
+      'SELECT curso_id, grado_id, seccion_id, tipo, bimestre FROM curso_actividad WHERE id = ? AND periodo_escolar_id = ? AND competencia_id IS NULL AND (bimestre IS NULL OR bimestre = ?) LIMIT 1',
+      [activityId, activeYear.id, bimestre]
+    );
+    if (!activities.length) return res.status(404).json({ ok: false, error: 'Actividad no existe' });
+    const activity = activities[0];
+    if (!await requireOpenActivityPeriod(activityId, res, true)) return;
+    const [competencies] = await pool.query(
+      'SELECT id FROM curso_competencia WHERE id = ? AND curso_id = ? LIMIT 1',
+      [competenciaId, activity.curso_id]
+    );
+    if (!competencies.length) return res.status(400).json({ ok: false, error: 'La competencia no pertenece al curso de la actividad' });
+    const [averageLinks] = await pool.query('SELECT 1 FROM promedio_detalle WHERE promedio_id = ? LIMIT 1', [activityId]);
+    if (activity.tipo !== 'actividad' || averageLinks.length) {
+      return res.status(400).json({ ok: false, error: 'Solo se pueden reasignar actividades' });
+    }
+
+    await pool.query('UPDATE curso_actividad SET bimestre = ?, competencia_id = ? WHERE id = ?', [bimestre, competenciaId, activityId]);
+    return res.json({ ok: true });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.delete('/api/curso-actividades/:id', async (req, res, next) => requireAssignedActivity(req, res, next), async (req, res) => {
   const id = Number(req.params.id || 0);
   if (!id) return res.status(400).json({ ok: false, error: 'Falta id' });
   try {
+    if (!await requireOpenActivityPeriod(id, res, true)) return;
     await pool.query('DELETE FROM actividad_nota WHERE actividad_id = ?', [id]);
     await pool.query('DELETE FROM promedio_detalle WHERE promedio_id = ? OR actividad_id = ?', [id, id]);
     const [del] = await pool.query('DELETE FROM curso_actividad WHERE id = ?', [id]);
@@ -353,11 +987,40 @@ app.get('/api/actividad-notas', async (req, res) => {
   }
 });
 
-app.post('/api/actividad-notas/bulk', async (req, res) => {
+app.get('/api/boleta-anual', async (req, res) => {
+  if (req.auth?.role !== 'alumno' || !req.auth.dni) {
+    return res.status(403).json({ ok: false, error: 'Esta boleta solo está disponible para el estudiante autenticado' });
+  }
+  try {
+    const [rows] = await pool.query(`
+      SELECT pe.anio, pe.promedio_minimo, ca.grado_id, g.nombre AS grado,
+             c.id AS curso_id, c.nombre AS curso,
+             cc.nombre AS competencia, an.nota
+      FROM actividad_nota an
+      JOIN curso_actividad ca ON ca.id = an.actividad_id
+      JOIN periodo_escolar pe ON pe.id = ca.periodo_escolar_id
+      JOIN grados g ON g.id = ca.grado_id
+      JOIN cursos c ON c.id = ca.curso_id
+      LEFT JOIN curso_competencia cc ON cc.id = ca.competencia_id
+      WHERE an.estudiante_dni = ? AND ca.tipo = 'anual'
+      ORDER BY pe.anio, ca.grado_id, c.nombre, cc.orden, ca.id
+    `, [String(req.auth.dni)]);
+    return res.json({ ok: true, data: rows });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.post('/api/actividad-notas/bulk', async (req, res, next) => requireAssignedActivity(req, res, next), async (req, res) => {
   const { actividad_id, notas } = req.body || {};
   const a = Number(actividad_id || 0);
   if (!a || !Array.isArray(notas)) return res.status(400).json({ ok: false, error: 'Faltan datos' });
   try {
+    const activity = await requireOpenActivityPeriod(a, res);
+    if (!activity) return;
+    if (!activity.competencia_id) {
+      return res.status(409).json({ ok: false, error: 'Asigna una competencia antes de registrar notas o promedios' });
+    }
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
@@ -371,7 +1034,7 @@ app.post('/api/actividad-notas/bulk', async (req, res) => {
 
       for (const item of notas) {
         const dni = String(item.dni || '').trim();
-        const val = item.nota != null ? Number(item.nota) : null;
+        const val = item.nota != null ? Math.round(Number(item.nota)) : null;
         if (!dni) continue;
 
         const current = existingMap[dni];
@@ -452,6 +1115,109 @@ app.get('/api/cursos/disponibles', async (req, res) => {
     res.json({ ok: true, data: rows });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.get('/api/cursos/:id/competencias', async (req, res) => {
+  const courseId = Number(req.params.id || 0);
+  if (!courseId) return res.status(400).json({ ok: false, error: 'Falta id del curso' });
+  try {
+    const [rows] = await pool.query(`
+      SELECT cc.id, cc.curso_id, cc.nombre, cc.orden, COUNT(ca.id) AS actividades_asociadas
+      FROM curso_competencia cc
+      LEFT JOIN curso_actividad ca ON ca.competencia_id = cc.id
+      WHERE cc.curso_id = ?
+      GROUP BY cc.id, cc.curso_id, cc.nombre, cc.orden
+      ORDER BY cc.orden, cc.id
+    `, [courseId]);
+    return res.json({ ok: true, data: rows });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.post('/api/cursos/:id/competencias', async (req, res) => {
+  const courseId = Number(req.params.id || 0);
+  const name = String(req.body?.nombre || '').trim();
+  if (!courseId || !name || name.length > 180) {
+    return res.status(400).json({ ok: false, error: 'Ingresa un nombre de competencia de hasta 180 caracteres' });
+  }
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [courses] = await conn.query('SELECT id FROM cursos WHERE id = ? FOR UPDATE', [courseId]);
+    if (!courses.length) {
+      await conn.rollback();
+      return res.status(404).json({ ok: false, error: 'Curso no existe' });
+    }
+    const [counts] = await conn.query('SELECT COUNT(*) AS total FROM curso_competencia WHERE curso_id = ?', [courseId]);
+    if (Number(counts[0].total) >= 4) {
+      await conn.rollback();
+      return res.status(409).json({ ok: false, error: 'Cada curso puede tener máximo 4 competencias' });
+    }
+    const [orders] = await conn.query('SELECT COALESCE(MAX(orden), 0) + 1 AS siguiente FROM curso_competencia WHERE curso_id = ?', [courseId]);
+    const [inserted] = await conn.query(
+      'INSERT INTO curso_competencia (curso_id, nombre, orden) VALUES (?, ?, ?)',
+      [courseId, name, Number(orders[0].siguiente)]
+    );
+    await conn.commit();
+    return res.status(201).json({ ok: true, id: inserted.insertId });
+  } catch (e) {
+    await conn.rollback();
+    if (e && e.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ ok: false, error: 'La competencia ya está registrada en este curso' });
+    }
+    return res.status(500).json({ ok: false, error: e.message });
+  } finally {
+    conn.release();
+  }
+});
+
+app.put('/api/cursos/:cursoId/competencias/:id', async (req, res) => {
+  const courseId = Number(req.params.cursoId || 0);
+  const competencyId = Number(req.params.id || 0);
+  const name = String(req.body?.nombre || '').trim();
+  if (!courseId || !competencyId || !name || name.length > 180) {
+    return res.status(400).json({ ok: false, error: 'Datos de competencia inválidos' });
+  }
+  try {
+    const [result] = await pool.query(
+      'UPDATE curso_competencia SET nombre = ? WHERE id = ? AND curso_id = ?',
+      [name, competencyId, courseId]
+    );
+    if (!result.affectedRows) {
+      const [rows] = await pool.query('SELECT id FROM curso_competencia WHERE id = ? AND curso_id = ?', [competencyId, courseId]);
+      if (!rows.length) return res.status(404).json({ ok: false, error: 'Competencia no existe en este curso' });
+    }
+    return res.json({ ok: true });
+  } catch (e) {
+    if (e && e.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ ok: false, error: 'La competencia ya está registrada en este curso' });
+    }
+    return res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.delete('/api/cursos/:cursoId/competencias/:id', async (req, res) => {
+  const courseId = Number(req.params.cursoId || 0);
+  const competencyId = Number(req.params.id || 0);
+  if (!courseId || !competencyId) return res.status(400).json({ ok: false, error: 'Falta curso o competencia' });
+  try {
+    const [usage] = await pool.query(
+      'SELECT COUNT(*) AS total FROM curso_actividad WHERE curso_id = ? AND competencia_id = ?',
+      [courseId, competencyId]
+    );
+    if (Number(usage[0].total) > 0) {
+      return res.status(409).json({ ok: false, error: 'No se puede eliminar una competencia que ya tiene actividades o promedios asociados' });
+    }
+    const [result] = await pool.query(
+      'DELETE FROM curso_competencia WHERE id = ? AND curso_id = ?',
+      [competencyId, courseId]
+    );
+    if (!result.affectedRows) return res.status(404).json({ ok: false, error: 'Competencia no existe en este curso' });
+    return res.json({ ok: true });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
   }
 });
 
@@ -558,7 +1324,8 @@ app.post('/api/docentes', async (req, res) => {
   const primerNombre = nombre.trim().split(' ')[0];
   const password = (primerNombre + String(dni).substring(0, 2)) || String(dni).slice(-6);
   try {
-    const [result] = await pool.query('INSERT INTO docente (dni, nombre, descripcion, password) VALUES (?, ?, ?, ?)', [dni, nombre, descripcion || null, password]);
+    const passwordHash = await bcrypt.hash(password, 12);
+    const [result] = await pool.query('INSERT INTO docente (dni, nombre, descripcion, password) VALUES (?, ?, ?, ?)', [dni, nombre, descripcion || null, passwordHash]);
     res.json({ ok: true, id: result.insertId, password });
   } catch (e) {
     if (e && e.code === 'ER_DUP_ENTRY') {
@@ -581,7 +1348,10 @@ app.put('/api/docentes/:dni', async (req, res) => {
     const params = [];
     if (typeof nombre === 'string' && nombre.trim()) { fields.push('nombre = ?'); params.push(nombre.trim()); }
     if (typeof descripcion === 'string') { fields.push('descripcion = ?'); params.push(descripcion.trim() || null); }
-    if (typeof password === 'string' && password.trim()) { fields.push('password = ?'); params.push(password.trim()); }
+    if (typeof password === 'string' && password.trim()) {
+      fields.push('password = ?');
+      params.push(await bcrypt.hash(password.trim(), 12));
+    }
     if (fields.length === 0) return res.status(400).json({ ok: false, error: 'No hay campos para actualizar' });
     params.push(dni);
     const [result] = await pool.query(`UPDATE docente SET ${fields.join(', ')} WHERE dni = ?`, params);
@@ -618,7 +1388,7 @@ app.get('/api/cursos', async (req, res) => {
 // Estudiantes
 app.get('/api/estudiantes', async (req, res) => {
   try {
-    const [rows] = await pool.query(`
+    let sql = `
       SELECT e.dni, e.apellidos, e.nombres, 
              COALESCE(g.nombre, CAST(e.grado AS CHAR)) as grado, 
              COALESCE(s.nombre, e.seccion) as seccion,
@@ -626,11 +1396,130 @@ app.get('/api/estudiantes', async (req, res) => {
       FROM estudiantes e
       LEFT JOIN grados g ON g.id = e.grado_id
       LEFT JOIN secciones s ON s.id = e.seccion_id
-      ORDER BY e.apellidos, e.nombres
-    `);
+    `;
+    const params = [];
+    if (req.auth?.role === 'alumno') {
+      sql += ' WHERE e.dni = ?';
+      params.push(req.auth.dni);
+    }
+    sql += ' ORDER BY e.apellidos, e.nombres';
+    const [rows] = await pool.query(sql, params);
     res.json({ ok: true, data: rows });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.get('/api/alumnos/inicio', async (req, res) => {
+  const dni = String(req.auth?.dni || '').trim();
+  if (!dni) return res.status(401).json({ ok: false, error: 'Sesión de alumno inválida' });
+
+  try {
+    const [studentRows] = await pool.query(`
+      SELECT e.dni, e.apellidos, e.nombres,
+             COALESCE(g.nombre, CAST(e.grado AS CHAR)) AS grado,
+             COALESCE(s.nombre, e.seccion) AS seccion,
+             e.grado_id, e.seccion_id
+      FROM estudiantes e
+      LEFT JOIN grados g ON g.id = e.grado_id
+      LEFT JOIN secciones s ON s.id = e.seccion_id
+      WHERE e.dni = ?
+      LIMIT 1
+    `, [dni]);
+
+    if (!studentRows.length) return res.json({ ok: true, data: { alumno: null, cursos: [] } });
+    const alumno = studentRows[0];
+    let gradoId = Number(alumno.grado_id) || 0;
+    let seccionId = alumno.seccion_id == null ? null : Number(alumno.seccion_id);
+
+    const normalize = (value) => String(value || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toUpperCase();
+    const ordinalToNumber = {
+      PRIMERO: 1, SEGUNDO: 2, TERCERO: 3,
+      CUARTO: 4, QUINTO: 5, SEXTO: 6
+    };
+    const [grades, sections] = await Promise.all([
+      !gradoId && alumno.grado
+        ? pool.query('SELECT id, nombre FROM grados').then(([rows]) => rows)
+        : Promise.resolve([]),
+      seccionId == null && alumno.seccion
+        ? pool.query('SELECT id FROM secciones WHERE nombre = ? LIMIT 1', [alumno.seccion]).then(([rows]) => rows)
+        : Promise.resolve([])
+    ]);
+
+    if (!gradoId && grades.length) {
+      const rawGrade = normalize(alumno.grado);
+      const gradeNumberMatch = rawGrade.match(/\d+/);
+      const gradeNumber = gradeNumberMatch ? Number(gradeNumberMatch[0]) : ordinalToNumber[rawGrade] || 0;
+      const grade = gradeNumber
+        ? grades.find((item) => normalize(item.nombre) === normalize(`${gradeNumber}°`))
+          || grades.find((item) => normalize(item.nombre).includes(String(gradeNumber)))
+        : grades.find((item) => normalize(item.nombre) === rawGrade);
+      gradoId = Number(grade?.id) || 0;
+    }
+    if (seccionId == null && sections.length) seccionId = Number(sections[0].id);
+
+    if (!gradoId) return res.json({ ok: true, data: { alumno, cursos: [] } });
+
+    const [courseRows] = await pool.query(`
+      SELECT DISTINCT c.id, c.nombre,
+             d.dni AS docente_dni, d.nombre AS docente_nombre
+      FROM curso_grado cg
+      JOIN cursos c ON c.id = cg.curso_id
+      LEFT JOIN docente_curso dc ON dc.curso_id = c.id
+      LEFT JOIN docente d ON CAST(d.dni AS UNSIGNED) = CAST(dc.dni AS UNSIGNED)
+      WHERE cg.grado_id = ? AND (cg.seccion_id IS NULL OR cg.seccion_id = ?)
+      ORDER BY c.nombre, d.nombre
+    `, [gradoId, seccionId]);
+
+    const coursesById = new Map();
+    for (const row of courseRows) {
+      if (!coursesById.has(row.id)) {
+        coursesById.set(row.id, { id: row.id, nombre: row.nombre, docentes: [] });
+      }
+      if (row.docente_dni && row.docente_nombre) {
+        const course = coursesById.get(row.id);
+        if (!course.docentes.some((teacher) => String(teacher.dni) === String(row.docente_dni))) {
+          course.docentes.push({ dni: row.docente_dni, nombre: row.docente_nombre });
+        }
+      }
+    }
+
+    return res.json({
+      ok: true,
+      data: { alumno, cursos: [...coursesById.values()] }
+    });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.get('/api/admin/resumen', async (req, res) => {
+  try {
+    const [rows] = await pool.query(`
+      SELECT
+        (SELECT COUNT(*) FROM estudiantes) AS estudiantes,
+        (SELECT COUNT(*) FROM docente) AS docentes,
+        (SELECT COUNT(*) FROM cursos) AS cursos,
+        (SELECT anio FROM periodo_escolar
+         WHERE activo = 1 AND cerrado = 0
+         ORDER BY id DESC LIMIT 1) AS anio
+    `);
+    const result = rows[0] || {};
+    return res.json({
+      ok: true,
+      data: {
+        estudiantes: Number(result.estudiantes) || 0,
+        docentes: Number(result.docentes) || 0,
+        cursos: Number(result.cursos) || 0,
+        anio: result.anio == null ? null : Number(result.anio)
+      }
+    });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
   }
 });
 
@@ -1117,24 +2006,46 @@ app.delete('/api/estudiantes/:dni', async (req, res) => {
 });
 
 // Login Docente
-app.post('/api/login/docente', async (req, res) => {
+app.post('/api/login/docente', loginLimiter, async (req, res) => {
   const { dni, password } = req.body || {};
   if (!dni || !password) {
     return res.status(400).json({ ok: false, error: 'Faltan credenciales' });
   }
   try {
-    const [rows] = await pool.query('SELECT dni FROM docente WHERE dni = ? AND password = ? LIMIT 1', [dni, password]);
+    const [rows] = await pool.query('SELECT dni, password FROM docente WHERE dni = ? LIMIT 1', [dni]);
     if (rows.length === 0) {
       return res.status(401).json({ ok: false, error: 'Credenciales inválidas' });
     }
-    res.json({ ok: true });
+    const row = rows[0];
+    let valid = false;
+    if (typeof row.password === 'string' && row.password.startsWith('$2')) {
+      valid = await bcrypt.compare(password, row.password);
+    } else {
+      valid = password === row.password;
+      if (valid) {
+        const passwordHash = await bcrypt.hash(password, 12);
+        await pool.query('UPDATE docente SET password = ? WHERE dni = ?', [passwordHash, dni]);
+      }
+    }
+    if (!valid) return res.status(401).json({ ok: false, error: 'Credenciales inválidas' });
+    const token = signToken({ role: 'docente', dni: String(dni) });
+    res.json({ ok: true, token });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }
 });
 
+app.post('/api/login/admin', loginLimiter, async (req, res) => {
+  const { username, password } = req.body || {};
+  if (String(username || '').trim() !== ADMIN_USER || !password || password !== ADMIN_PASSWORD) {
+    return res.status(401).json({ ok: false, error: 'Credenciales inválidas' });
+  }
+  const token = signToken({ role: 'admin', username: ADMIN_USER });
+  return res.json({ ok: true, token });
+});
+
 // Login Alumno
-app.post('/api/login/alumno', async (req, res) => {
+app.post('/api/login/alumno', loginLimiter, async (req, res) => {
   const { dni } = req.body || {};
   try {
     if (dni) {
@@ -1142,7 +2053,8 @@ app.post('/api/login/alumno', async (req, res) => {
       if (rows.length === 0) {
         return res.status(404).json({ ok: false, error: 'DNI inválido' });
       }
-      return res.json({ ok: true });
+      const token = signToken({ role: 'alumno', dni: String(dni) });
+      return res.json({ ok: true, token });
     }
     return res.status(400).json({ ok: false, error: 'Falta dni' });
   } catch (e) {
@@ -1430,6 +2342,10 @@ app.get(/.*/, (req, res) => {
 });
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-  console.log(`Servidor iniciado en puerto ${PORT}`);
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`Servidor iniciado en puerto ${PORT}`);
+  });
+}
+
+module.exports = { app };

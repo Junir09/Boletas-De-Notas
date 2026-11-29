@@ -8,15 +8,24 @@ function RegistrarDocentes() {
   const [descripcion, setDescripcion] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  
+  const [loading, setLoading] = useState(false);
 
   const registrarDocente = async () => {
     const d = dni.trim();
     const full = apellidosNombres.trim();
     const desc = descripcion.trim();
-    setError(''); setSuccess('');
-    if (!d || !full) { setError('Completa DNI y Apellidos y nombres'); return; }
-    if (!/^\d{8,}$/.test(d)) { setError('DNI debe tener 8 dígitos'); return; }
+    setError('');
+    setSuccess('');
+    if (!d || !full) {
+      setError('Completa el DNI y los apellidos y nombres');
+      return;
+    }
+    if (!/^\d{8}$/.test(d)) {
+      setError('El DNI debe tener 8 dígitos numéricos');
+      return;
+    }
+
+    setLoading(true);
     try {
       const resp = await fetch(api('/api/docentes'), {
         method: 'POST',
@@ -27,41 +36,89 @@ function RegistrarDocentes() {
       if (!resp.ok || !json.ok) {
         setError(json.error || 'Error al registrar docente');
       } else {
-        const passMsg = json.password ? ` Contraseña: ${json.password}` : '';
-        setSuccess(`Docente registrado correctamente.${passMsg}`);
-        setDni(''); setApellidosNombres(''); setDescripcion('');
-        
-        }
-      } catch (err) {
-        console.error(err);
-        setError('No se pudo conectar al servidor');
+        const passwordMessage = json.password
+          ? ` Contraseña inicial: ${json.password}. Guárdala para entregársela al docente.`
+          : '';
+        setSuccess(`Docente registrado correctamente.${passwordMessage}`);
+        setDni('');
+        setApellidosNombres('');
+        setDescripcion('');
       }
-    };
+    } catch (requestError) {
+      console.error(requestError);
+      setError('No se pudo conectar al servidor. Inténtalo nuevamente.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <div className="registrar-docentes">
-      <h2>Sistema De Registro De Docente</h2>
-      <p>Registra al Docente en el Sistema</p>
+      <header className="teacher-registration-heading">
+        <h2>Registro de docentes</h2>
+        <p>Registra a un docente en el sistema</p>
+      </header>
 
-      <div className="field">
-        <label>DNI</label>
-        <input type="text" value={dni} onChange={(e) => setDni(e.target.value)} placeholder="DNI" inputMode="numeric" maxLength={8} />
-      </div>
-      <div className="field">
-        <label>Apellido y nombre</label>
-        <input type="text" value={apellidosNombres} onChange={(e) => setApellidosNombres(e.target.value)} placeholder="Apellidos y nombres" />
-      </div>
-      <div className="field">
-        <label>Descripción o Cargo Del Docente(opcional)</label>
-        <input type="text" value={descripcion} onChange={(e) => setDescripcion(e.target.value)} placeholder="Descripción" />
-      </div>
+      <section className="teacher-registration-card">
+        <div className="teacher-registration-grid">
+          <div className="field">
+            <label htmlFor="teacher-dni">DNI</label>
+            <input
+              id="teacher-dni"
+              type="text"
+              value={dni}
+              onChange={(event) => {
+                setDni(event.target.value.replace(/\D/g, '').slice(0, 8));
+                setError('');
+                setSuccess('');
+              }}
+              placeholder="Documento de identidad"
+              inputMode="numeric"
+              autoComplete="off"
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? 'teacher-registration-error' : undefined}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="teacher-full-name">Apellidos y nombres</label>
+            <input
+              id="teacher-full-name"
+              type="text"
+              value={apellidosNombres}
+              onChange={(event) => {
+                setApellidosNombres(event.target.value);
+                setError('');
+                setSuccess('');
+              }}
+              placeholder="Apellidos y nombres"
+              autoComplete="name"
+            />
+          </div>
+          <div className="field teacher-description-field">
+            <label htmlFor="teacher-description">Descripción o cargo del docente (opcional)</label>
+            <input
+              id="teacher-description"
+              type="text"
+              value={descripcion}
+              onChange={(event) => setDescripcion(event.target.value)}
+              placeholder="Ej. Docente de Matemáticas"
+            />
+          </div>
+        </div>
 
-      <div className="actions">
-        <button type="button" onClick={registrarDocente}>Registrar</button>
-      </div>
+        <p className="teacher-credentials-note">
+          El sistema genera una contraseña inicial al registrar al docente. Se mostrará en la confirmación y podrás cambiarla desde «Lista de docentes».
+        </p>
 
-      {error && <div className="status-error">{error}</div>}
-      {success && <div className="status-success">{success}</div>}
+        {error && <div id="teacher-registration-error" className="status-error" role="alert">{error}</div>}
+        {success && <div className="status-success" role="status">{success}</div>}
+
+        <div className="actions">
+          <button type="button" onClick={registrarDocente} disabled={loading}>
+            {loading ? 'Registrando…' : 'Registrar docente'}
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

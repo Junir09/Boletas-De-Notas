@@ -2,6 +2,39 @@ import React, { useEffect, useState } from 'react';
 import '../assets/css/docente/reportes.css';
 import { api } from '../api';
 import logoDefault from '../assets/images/logo.png';
+import { promedioDeActividades, redondearNota } from './promedios';
+import { Download, Filter, UsersRound, TrendingUp, CircleCheck } from 'lucide-react';
+
+const normalizarTexto = (value) => String(value || '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase()
+  .trim();
+
+const formatearCurso = (value) => {
+  const curso = String(value || '').trim();
+  const normalizado = normalizarTexto(curso);
+  if (normalizado === 'matematica') return 'Matemática';
+  if (normalizado === 'matematicas') return 'Matemáticas';
+  return curso.replace(/\beducacion\b/i, 'Educación');
+};
+
+const formatearGrado = (value) => {
+  const grado = String(value || '').trim();
+  const numero = grado.match(/\d+/);
+  if (numero) return `${numero[0]}.°`;
+  const ordinales = { primero: 1, segundo: 2, tercero: 3, cuarto: 4, quinto: 5, sexto: 6 };
+  const ordinal = Object.keys(ordinales).find((key) => normalizarTexto(grado).startsWith(key));
+  return ordinal ? `${ordinales[ordinal]}.°` : grado;
+};
+
+const escaparHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;'
+}[character]));
 
 export default function Reportes() {
   const [cursos, setCursos] = useState([]);
@@ -14,11 +47,18 @@ export default function Reportes() {
   const [notas, setNotas] = useState({});
   const [loading, setLoading] = useState(false);
   const [logoUrl, setLogoUrl] = useState('');
+  const [nombreInstitucion, setNombreInstitucion] = useState('Institución Educativa');
+  const [anioEscolar, setAnioEscolar] = useState(new Date().getFullYear());
+  const [busqueda, setBusqueda] = useState('');
+  const [notaMinimaAprobatoria, setNotaMinimaAprobatoria] = useState(null);
+  const [reporteCargado, setReporteCargado] = useState(false);
+  const [errorCarga, setErrorCarga] = useState('');
 
   useEffect(() => {
     const loadLogo = async () => {
       try {
         const cfg = JSON.parse(localStorage.getItem('config') || '{}');
+        setNombreInstitucion(String(cfg.institutionName || 'Institución Educativa').trim());
         if (cfg.logoDataUrl) {
           setLogoUrl(cfg.logoDataUrl);
         } else {
@@ -28,13 +68,39 @@ export default function Reportes() {
           reader.onloadend = () => setLogoUrl(reader.result);
           reader.readAsDataURL(blob);
         }
-      } catch (_) {}
+      } catch (error) {
+        console.error('No se pudo cargar la identidad institucional del reporte.', error);
+      }
     };
     loadLogo();
   }, []);
 
   useEffect(() => {
     cargarBase();
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const cargarNotaMinima = async () => {
+      try {
+        const response = await fetch(api('/api/periodos-escolares/activo'));
+        const result = await response.json();
+        if (!response.ok || !result.ok) {
+          throw new Error(result.error || 'No se pudo cargar la nota mínima aprobatoria');
+        }
+        const minimum = Number(result.data?.promedio_minimo);
+        const year = Number(result.data?.anio);
+        if (active) {
+          setNotaMinimaAprobatoria(Number.isFinite(minimum) ? minimum : null);
+          setAnioEscolar(Number.isInteger(year) && year > 0 ? year : new Date().getFullYear());
+        }
+      } catch (error) {
+        console.error('No se pudo cargar la nota mínima aprobatoria para los reportes.', error);
+        if (active) setNotaMinimaAprobatoria(null);
+      }
+    };
+    cargarNotaMinima();
+    return () => { active = false; };
   }, []);
 
   const cargarBase = async () => {
@@ -63,17 +129,55 @@ export default function Reportes() {
   const cargarDatos = async () => {
     if (!cursoId) return;
     setLoading(true);
+    setErrorCarga('');
+    setReporteCargado(false);
     try {
       const dni = localStorage.getItem('dni') || '';
       const qsAlum = `?${gradoId ? `grado_id=${gradoId}` : ''}${seccionId ? `${gradoId ? '&' : ''}seccion_id=${seccionId}` : ''}`;
       const rA = await fetch(api(`/api/docentes/${dni}/cursos/${cursoId}/estudiantes${qsAlum}`));
       const jA = await rA.json();
-      const listAlumnos = (rA.ok && jA.ok && Array.isArray(jA.data)) ? jA.data : [];
+      if (!rA.ok || !jA.ok || !Array.isArray(jA.data)) {
+        throw new Error(jA.error || 'No se pudieron cargar los alumnos del curso');
+      }
+      const listAlumnos = jA.data;
       setAlumnos(listAlumnos);
-      const qsActs = `?curso_id=${cursoId}${gradoId ? `&grado_id=${gradoId}` : ''}${seccionId ? `&seccion_id=${seccionId}` : ''}`;
-      const rB = await fetch(api(`/api/curso-actividades${qsActs}`));
-      const jB = await rB.json();
-      const listActs = (rB.ok && jB.ok && Array.isArray(jB.data)) ? jB.data : [];
+      const contexts = new Map();
+      const selectedAssignments = (asignaciones[cursoId] || []).filter((assignment) => (
+        (!gradoId || Number(assignment.grado_id) === Number(gradoId))
+        && (!seccionId || assignment.seccion_id == null || Number(assignment.seccion_id) === Number(seccionId))
+      ));
+      for (const assignment of selectedAssignments) {
+        const selectedGradeId = Number(assignment.grado_id);
+        if (!selectedGradeId) continue;
+        contexts.set(`${selectedGradeId}:all`, { gradoId: selectedGradeId, seccionId: null });
+        if (assignment.seccion_id != null) {
+          const selectedSectionId = Number(assignment.seccion_id);
+          contexts.set(`${selectedGradeId}:${selectedSectionId}`, {
+            gradoId: selectedGradeId,
+            seccionId: selectedSectionId
+          });
+        }
+      }
+      if (contexts.size === 0 && gradoId) {
+        contexts.set(`${Number(gradoId)}:${seccionId || 'all'}`, {
+          gradoId: Number(gradoId),
+          seccionId: seccionId || null
+        });
+      }
+      const activityGroups = await Promise.all(Array.from(contexts.values()).map(async (context) => {
+        const qsActs = `?curso_id=${cursoId}&grado_id=${context.gradoId}${context.seccionId ? `&seccion_id=${context.seccionId}` : ''}`;
+        const response = await fetch(api(`/api/curso-actividades${qsActs}`));
+        const result = await response.json();
+        if (!response.ok || !result.ok || !Array.isArray(result.data)) {
+          throw new Error(result.error || 'No se pudieron cargar las actividades del curso');
+        }
+        return result.data.map((activity) => ({
+          ...activity,
+          reporteGradoId: context.gradoId,
+          reporteSeccionId: context.seccionId
+        }));
+      }));
+      const listActs = activityGroups.flat();
       setActividades(listActs);
       const notasInicial = {};
       for (const act of listActs) {
@@ -81,41 +185,108 @@ export default function Reportes() {
         const j = await r.json();
         const m = {};
         if (r.ok && j.ok && Array.isArray(j.data)) {
-          for (const row of j.data) { m[row.estudiante_dni] = row.nota ?? ''; }
+          for (const row of j.data) {
+            m[row.estudiante_dni] = row.nota == null ? '' : (redondearNota(row.nota) ?? '');
+          }
         }
         notasInicial[act.id] = m;
       }
       setNotas(notasInicial);
+      setReporteCargado(true);
     } catch (e) {
       setAlumnos([]);
       setActividades([]);
       setNotas({});
+      setReporteCargado(true);
+      setErrorCarga(e.message || 'No se pudo cargar el reporte');
     } finally {
       setLoading(false);
     }
   };
 
+  const query = normalizarTexto(busqueda);
+  const alumnosVisibles = alumnos.filter((alumno) => (
+    !query || normalizarTexto(`${alumno.dni} ${alumno.apellidos} ${alumno.nombres}`).includes(query)
+  ));
+  const asignacionesCurso = asignaciones[cursoId] || [];
+  const gradoSeleccionado = asignacionesCurso.find((item) => Number(item.grado_id) === Number(gradoId));
+  const seccionSeleccionada = asignacionesCurso.find((item) => Number(item.seccion_id) === Number(seccionId));
+  const perteneceAlAlumno = (activity, alumno) => (
+    Number(activity.reporteGradoId) === Number(alumno.grado_id)
+    && (activity.reporteSeccionId == null || Number(activity.reporteSeccionId) === Number(alumno.seccion_id))
+  );
+  const actividadesDeBimestre = (bimestre, alumno) => actividades
+    .filter((activity) => (
+      activity.tipo === 'bimestre'
+      && Number(activity.bimestre) === bimestre
+      && perteneceAlAlumno(activity, alumno)
+    ))
+    .map((activity) => Number(activity.id));
+  const actividadesAnuales = (alumno) => actividades
+    .filter((activity) => activity.tipo === 'anual' && perteneceAlAlumno(activity, alumno))
+    .map((activity) => Number(activity.id));
+  const filasReporte = alumnosVisibles.map((alumno) => {
+    const bimestres = [1, 2, 3, 4].map((bimestre) => (
+      promedioDeActividades(actividadesDeBimestre(bimestre, alumno), alumno.dni, notas)
+    ));
+    const promedioFinal = promedioDeActividades(actividadesAnuales(alumno), alumno.dni, notas);
+    const grado = formatearGrado(alumno.grado || gradoSeleccionado?.grado);
+    const seccion = String(alumno.seccion || seccionSeleccionada?.seccion || '').trim();
+    const estado = promedioFinal == null
+      ? 'Pendiente'
+      : notaMinimaAprobatoria == null
+        ? 'Sin umbral'
+        : promedioFinal >= notaMinimaAprobatoria
+          ? 'Aprobado'
+          : 'Desaprobado';
+    return {
+      dni: alumno.dni,
+      nombreCompleto: `${alumno.apellidos || ''} ${alumno.nombres || ''}`.trim(),
+      gradoSeccion: `${grado || '—'} / ${seccion || '—'}`,
+      bimestres,
+      promedioFinal,
+      estado
+    };
+  });
+  const filasConPromedio = filasReporte.filter((row) => row.promedioFinal != null);
+  const promedioGeneral = filasConPromedio.length
+    ? redondearNota(filasConPromedio.reduce((sum, row) => sum + row.promedioFinal, 0) / filasConPromedio.length)
+    : null;
+  const aprobados = filasConPromedio.filter((row) => row.estado === 'Aprobado').length;
+  const porcentajeAprobados = filasConPromedio.length && notaMinimaAprobatoria != null
+    ? Math.round((aprobados / filasConPromedio.length) * 100)
+    : null;
+  const cabecerasReporte = [
+    'DNI',
+    'Apellidos y Nombres',
+    'Grado / Sección',
+    'B1',
+    'B2',
+    'B3',
+    'B4',
+    'Promedio Final',
+    'Estado'
+  ];
+  const datosReporte = filasReporte.map((row) => [
+    row.dni,
+    row.nombreCompleto,
+    row.gradoSeccion,
+    ...row.bimestres.map((grade) => (grade == null ? '' : grade)),
+    row.promedioFinal == null ? '' : row.promedioFinal,
+    row.estado
+  ]);
+  const reporteCurso = formatearCurso(cursos.find((course) => Number(course.id) === Number(cursoId))?.nombre);
+  const reporteGrado = gradoSeleccionado ? formatearGrado(gradoSeleccionado.grado) : '';
+  const reporteSeccion = seccionSeleccionada?.seccion || '';
+
   const exportCSV = () => {
-    if (alumnos.length === 0) return;
-    const cursoNom = (cursos.find(c => c.id === cursoId)?.nombre) || '';
-    const gradoNom = (asignaciones[cursoId]?.find(x => x.grado_id === gradoId)?.grado) || '';
-    const secNom = (asignaciones[cursoId]?.find(x => x.seccion_id === seccionId)?.seccion) || '';
+    if (filasReporte.length === 0) return;
     const fecha = new Date();
     const meta = [
-      ['Reporte', `${cursoNom}${gradoNom ? ` - ${gradoNom}` : ''}${secNom ? ` ${secNom}` : ''}`],
+      ['Reporte', `${reporteCurso}${reporteGrado ? ` - ${reporteGrado}` : ''}${reporteSeccion ? ` ${reporteSeccion}` : ''}`],
       ['Generado', `${fecha.toLocaleDateString()} ${fecha.toLocaleTimeString()}`],
-      ['Total alumnos', String(alumnos.length)]
+      ['Total alumnos', String(filasReporte.length)]
     ].filter(Boolean);
-    const headers = ['DNI', 'Apellidos', 'Nombres', ...actividades.map(a => a.nombre)];
-    const rows = alumnos.map(a => {
-      const cols = [a.dni, a.apellidos, a.nombres];
-      for (const act of actividades) {
-        const v = (notas[act.id] && notas[act.id][a.dni]) !== undefined ? notas[act.id][a.dni] : '';
-        const num = v === '' || v == null ? '' : Number(v);
-        cols.push(typeof num === 'number' && !isNaN(num) ? num.toFixed(2) : String(v ?? ''));
-      }
-      return cols;
-    });
     const esc = (val) => {
       const s = String(val ?? '');
       if (/[",\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
@@ -123,72 +294,207 @@ export default function Reportes() {
     };
     const bom = '\ufeff';
     const metaLines = meta.map(m => m.map(esc).join(','));
-    const csv = [bom + metaLines.join('\n'), '', headers.map(esc).join(','), ...rows.map(r => r.map(esc).join(','))].join('\n');
+    const csv = [
+      bom + metaLines.join('\n'),
+      '',
+      cabecerasReporte.map(esc).join(','),
+      ...datosReporte.map((row) => row.map(esc).join(','))
+    ].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    const fname = `reporte_${cursoNom || 'curso'}${gradoNom ? `_${gradoNom}` : ''}${secNom ? `_${secNom}` : ''}.csv`;
+    const fname = `reporte_${reporteCurso || 'curso'}${reporteGrado ? `_${reporteGrado}` : ''}${reporteSeccion ? `_${reporteSeccion}` : ''}.csv`;
     a.download = fname;
     a.click();
     URL.revokeObjectURL(url);
   };
 
   const exportPDF = async () => {
-    if (alumnos.length === 0) return;
-    const cursoNom = (cursos.find(c => c.id === cursoId)?.nombre) || '';
-    const gradoNom = (asignaciones[cursoId]?.find(x => x.grado_id === gradoId)?.grado) || '';
-    const secNom = (asignaciones[cursoId]?.find(x => x.seccion_id === seccionId)?.seccion) || '';
-    const title = `Reporte ${cursoNom}${gradoNom ? ` - ${gradoNom}` : ''}${secNom ? ` ${secNom}` : ''}`;
-    const headCols = ['DNI','Apellidos','Nombres',...actividades.map(a => a.nombre)];
-    const bodyRows = alumnos.map(a => {
-      const cols = [a.dni, a.apellidos, a.nombres];
-      for (const act of actividades) {
-        const v = (notas[act.id] && notas[act.id][a.dni]) !== undefined ? notas[act.id][a.dni] : '';
-        const num = v === '' || v == null ? '' : Number(v);
-        cols.push(typeof num === 'number' && !isNaN(num) ? num.toFixed(2) : String(v ?? ''));
-      }
-      return cols;
-    });
+    if (filasReporte.length === 0) return;
+    const title = `Reporte ${reporteCurso}${reporteGrado ? ` - ${reporteGrado}` : ''}${reporteSeccion ? ` ${reporteSeccion}` : ''}`;
+    const fechaGeneracion = new Date();
+    const fechaTexto = `${fechaGeneracion.toLocaleDateString('es-PE')} ${fechaGeneracion.toLocaleTimeString('es-PE')}`;
+    const criterioAprobacion = `Criterio de aprobación: promedio final mínimo de ${notaMinimaAprobatoria ?? 11}/20 en escala vigesimal.`;
     try {
       const { default: jsPDF } = await import('jspdf');
       const autoTable = (await import('jspdf-autotable')).default;
       const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
       const W = doc.internal.pageSize.getWidth();
+      const H = doc.internal.pageSize.getHeight();
 
-      // Fondo encabezado (estilo consistente con boletines)
-      doc.setFillColor(104, 126, 122);
-      doc.rect(0, 0, W, 100, 'F');
-      
-      doc.setTextColor(255, 255, 255);
-      doc.setFontSize(22);
-      doc.text(title, 40, 45);
-      
-      const fecha = new Date();
-      doc.setFontSize(10);
-      doc.text(`Generado: ${fecha.toLocaleDateString()} ${fecha.toLocaleTimeString()}`, 40, 65);
-      doc.text(`Total alumnos: ${alumnos.length}`, 40, 80);
+      const dibujarEncabezado = () => {
+        doc.setFillColor(248, 250, 253);
+        doc.rect(0, 0, W, 106, 'F');
+        doc.setDrawColor(224, 231, 240);
+        doc.setLineWidth(0.8);
+        doc.line(40, 105, W - 40, 105);
 
-      if (logoUrl) {
-        try {
-          const fmt = logoUrl.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG';
-          doc.addImage(logoUrl, fmt, W - 90, 15, 70, 70);
-        } catch (e) {}
-      }
+        if (logoUrl) {
+          try {
+            const image = doc.getImageProperties(logoUrl);
+            const maxSize = 58;
+            const ratio = image.width / image.height;
+            const imageWidth = ratio >= 1 ? maxSize : maxSize * ratio;
+            const imageHeight = ratio >= 1 ? maxSize / ratio : maxSize;
+            doc.addImage(
+              logoUrl,
+              logoUrl.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG',
+              40 + (maxSize - imageWidth) / 2,
+              20 + (maxSize - imageHeight) / 2,
+              imageWidth,
+              imageHeight
+            );
+          } catch (error) {
+            console.warn('No se pudo agregar el logo al reporte PDF.', error);
+          }
+        }
+
+        doc.setTextColor(39, 55, 80);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(11);
+        doc.text(nombreInstitucion || 'Institución Educativa', 112, 34, { maxWidth: W - 170 });
+        doc.setFontSize(20);
+        doc.text(title, 112, 61, { maxWidth: W - 170 });
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(94, 108, 128);
+        doc.setFontSize(9);
+        doc.text(`Año escolar: ${anioEscolar}   ·   Generado: ${fechaTexto}   ·   Total alumnos: ${filasReporte.length}`, 112, 82, {
+          maxWidth: W - 170
+        });
+      };
 
       autoTable(doc, {
-        head: [headCols],
-        body: bodyRows,
+        head: [cabecerasReporte],
+        body: datosReporte,
         startY: 120,
-        styles: { fontSize: 10 },
-        headStyles: { fillColor: [243, 244, 246], textColor: 20 },
-        margin: { left: 40, right: 40 }
+        styles: { fontSize: 8.5, cellPadding: 5, textColor: [71, 85, 105], lineColor: [229, 234, 241] },
+        headStyles: { fillColor: [237, 242, 250], textColor: [55, 72, 101], fontStyle: 'bold' },
+        columnStyles: {
+          3: { halign: 'center' },
+          4: { halign: 'center' },
+          5: { halign: 'center' },
+          6: { halign: 'center' },
+          7: { halign: 'center', fillColor: [237, 243, 255], textColor: [46, 82, 164], fontStyle: 'bold' },
+          8: { halign: 'center' }
+        },
+        margin: { top: 120, left: 40, right: 40, bottom: 54 },
+        willDrawPage: dibujarEncabezado,
+        didParseCell: ({ section, column, cell }) => {
+          if (section === 'head' && column.index === 7) {
+            cell.styles.fillColor = [221, 232, 255];
+            cell.styles.textColor = [46, 82, 164];
+            cell.styles.halign = 'center';
+          }
+          if (section === 'body' && column.index === 8) {
+            cell.styles.halign = 'center';
+            cell.styles.fontStyle = 'bold';
+            cell.styles.fillColor = [255, 255, 255];
+          }
+        },
+        didDrawCell: ({ section, column, cell }) => {
+          if (section !== 'body' || column.index !== 8) return;
+          const status = String(cell.raw || '');
+          const palette = status === 'Aprobado'
+            ? { fill: [234, 247, 239], text: [39, 119, 83] }
+            : status === 'Desaprobado'
+              ? { fill: [255, 240, 241], text: [169, 71, 84] }
+              : { fill: [240, 243, 247], text: [111, 126, 148] };
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8);
+          const badgeWidth = Math.min(cell.width - 12, doc.getTextWidth(status) + 16);
+          const badgeHeight = Math.min(cell.height - 6, 15);
+          const badgeX = cell.x + (cell.width - badgeWidth) / 2;
+          const badgeY = cell.y + (cell.height - badgeHeight) / 2;
+          doc.setFillColor(...palette.fill);
+          doc.roundedRect(badgeX, badgeY, badgeWidth, badgeHeight, 5, 5, 'F');
+          doc.setTextColor(...palette.text);
+          doc.text(status, cell.x + cell.width / 2, cell.y + cell.height / 2 + 2.5, { align: 'center' });
+        }
       });
-      const fname = `reporte_${cursoNom || 'curso'}${gradoNom ? `_${gradoNom}` : ''}${secNom ? `_${secNom}` : ''}.pdf`;
+
+      const pageCount = doc.internal.getNumberOfPages();
+      for (let page = 1; page <= pageCount; page += 1) {
+        doc.setPage(page);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.5);
+        doc.setTextColor(115, 126, 143);
+        doc.text(criterioAprobacion, 40, H - 32, { maxWidth: W - 80 });
+        doc.text('Sistema de Boletas de Notas · Reporte institucional', 40, H - 17);
+        doc.text(`Página ${page} de ${pageCount}`, W - 40, H - 17, { align: 'right' });
+      }
+
+      const fname = `reporte_${reporteCurso || 'curso'}${reporteGrado ? `_${reporteGrado}` : ''}${reporteSeccion ? `_${reporteSeccion}` : ''}.pdf`;
       doc.save(fname);
     } catch (e) {
-      const style = `@page{size:A4 landscape;margin:16mm;}body{font-family:Segoe UI,Roboto,Arial,sans-serif;padding:16px;}h1{margin:0 0 12px 0;font-size:22px;}table{width:100%;border-collapse:collapse;}th,td{border:1px solid #888;padding:6px 8px;font-size:12px;text-align:left;}thead th{background:#f3f4f6;}`;
-      const html = `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>${style}</style></head><body><h1>${title}</h1><table><thead><tr>${headCols.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${bodyRows.map(r=>`<tr>${r.map(c=>`<td>${c ?? ''}</td>`).join('')}</tr>`).join('')}</tbody></table></body></html>`;
+      console.error('No se pudo generar el PDF; se abrirá la vista de impresión.', e);
+      const style = `
+        @page{size:A4 landscape;margin:15mm 14mm 20mm;}
+        *{box-sizing:border-box;}
+        body{margin:0;padding:0 0 16mm;color:#334155;font:10px/1.45 Arial,sans-serif;}
+        .report-header{display:flex;align-items:center;gap:16px;padding:0 0 12px;border-bottom:1px solid #dfe6ef;margin-bottom:16px;}
+        .report-logo{width:54px;height:54px;object-fit:contain;flex:0 0 54px;}
+        .report-brand{min-width:0;}
+        .report-institution{margin:0 0 4px;color:#273750;font-size:12px;font-weight:700;}
+        .report-title{margin:0 0 7px;color:#1e2d45;font-size:20px;line-height:1.2;}
+        .report-meta{display:flex;flex-wrap:wrap;gap:6px 18px;color:#64748b;font-size:9px;}
+        table{width:100%;border-collapse:collapse;table-layout:fixed;}
+        th,td{border:1px solid #dfe6ef;padding:6px 7px;font-size:9px;text-align:left;overflow-wrap:anywhere;}
+        thead{display:table-header-group;}
+        thead th{color:#374865;background:#edf2fa;font-weight:700;}
+        td.numeric,th.numeric{text-align:center;}
+        td.final-grade,th.final-grade{color:#2e52a4;background:#edf3ff;font-weight:700;}
+        .status-badge{display:inline-block;min-width:72px;padding:3px 8px;border-radius:999px;text-align:center;font-weight:700;}
+        .status-approved{color:#277753;background:#eaf7ef;}
+        .status-failed{color:#a94754;background:#fff0f1;}
+        .status-pending{color:#6f7e94;background:#f0f3f7;}
+        .criteria{margin:12px 0 0;color:#64748b;font-size:9px;}
+        .report-footer{position:fixed;right:0;bottom:-13mm;left:0;display:flex;justify-content:space-between;border-top:1px solid #e8edf3;padding-top:5px;color:#94a3b8;font-size:8px;}
+        @media print{tr{break-inside:avoid;}.report-header{break-after:avoid;}}
+      `;
+      const printRows = filasReporte.map((row) => {
+        const values = [
+          row.dni,
+          row.nombreCompleto,
+          row.gradoSeccion,
+          ...row.bimestres.map((grade) => (grade == null ? '' : grade)),
+          row.promedioFinal == null ? '' : row.promedioFinal,
+          row.estado
+        ];
+        return `<tr>${values.map((value, index) => {
+          const classes = [];
+          if (index >= 3 && index <= 7) classes.push('numeric');
+          if (index === 7) classes.push('final-grade');
+          let content = escaparHtml(value);
+          if (index === 8) {
+            const statusClass = row.estado === 'Aprobado'
+              ? 'status-approved'
+              : row.estado === 'Desaprobado'
+                ? 'status-failed'
+                : 'status-pending';
+            content = `<span class="status-badge ${statusClass}">${content}</span>`;
+          }
+          return `<td class="${classes.join(' ')}">${content}</td>`;
+        }).join('')}</tr>`;
+      }).join('');
+      const logoHtml = logoUrl
+        ? `<img class="report-logo" src="${escaparHtml(logoUrl)}" alt="">`
+        : '';
+      const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escaparHtml(title)}</title><style>${style}</style></head><body>
+        <header class="report-header">${logoHtml}<div class="report-brand">
+          <p class="report-institution">${escaparHtml(nombreInstitucion || 'Institución Educativa')}</p>
+          <h1 class="report-title">${escaparHtml(title)}</h1>
+          <div class="report-meta"><span>Año escolar: ${escaparHtml(anioEscolar)}</span><span>Generado: ${escaparHtml(fechaTexto)}</span><span>Total alumnos: ${filasReporte.length}</span></div>
+        </div></header>
+        <table><thead><tr>${cabecerasReporte.map((column, index) => {
+          const classes = [];
+          if (index >= 3 && index <= 7) classes.push('numeric');
+          if (index === 7) classes.push('final-grade');
+          return `<th class="${classes.join(' ')}">${escaparHtml(column)}</th>`;
+        }).join('')}</tr></thead><tbody>${printRows}</tbody></table>
+        <p class="criteria">${escaparHtml(criterioAprobacion)}</p>
+        <footer class="report-footer"><span>Sistema de Boletas de Notas · Reporte institucional</span><span>${escaparHtml(fechaTexto)}</span></footer>
+        </body></html>`;
       const w = window.open('', '_blank');
       if (!w) return;
       w.document.open();
@@ -198,79 +504,233 @@ export default function Reportes() {
     }
   };
 
-  const gradosDisponibles = cursoId ? Array.from(new Set((asignaciones[cursoId] || []).map(a => a.grado_id).filter(Boolean))) : [];
-  const seccionesDisponibles = cursoId ? Array.from(new Set((asignaciones[cursoId] || []).filter(a => !gradoId || a.grado_id === gradoId).map(a => a.seccion_id).filter(Boolean))) : [];
+  const gradosDisponibles = cursoId
+    ? Array.from(new Set(asignacionesCurso.map((assignment) => assignment.grado_id).filter(Boolean)))
+    : [];
+  const seccionesDisponibles = cursoId
+    ? Array.from(new Set(asignacionesCurso
+      .filter((assignment) => !gradoId || Number(assignment.grado_id) === Number(gradoId))
+      .map((assignment) => assignment.seccion_id)
+      .filter(Boolean)))
+    : [];
+
+  const limpiarReporte = () => {
+    setAlumnos([]);
+    setActividades([]);
+    setNotas({});
+    setBusqueda('');
+    setReporteCargado(false);
+    setErrorCarga('');
+  };
 
   return (
-    <>
-      <h1>Reportes</h1>
-      <p>Genera reportes por curso, grado o sección. Opcionalmente filtra por alumno.</p>
-      <div className="notas-form">
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span>
-            <label style={{ marginRight: 8 }}>Curso:</label>
-            <select value={cursoId || ''} onChange={e => { const v = Number(e.target.value) || 0; setCursoId(v); setGradoId(0); setSeccionId(0); }}>
-              <option value="">Selecciona curso</option>
-              {cursos.map(c => (<option key={c.id} value={c.id}>{c.nombre}</option>))}
-            </select>
-          </span>
-          <span>
-            <label style={{ marginRight: 8 }}>Grado:</label>
-            <select value={gradoId || ''} onChange={e => { const v = Number(e.target.value) || 0; setGradoId(v); setSeccionId(0); }} disabled={!cursoId}>
-              <option value="">Todos</option>
-              {gradosDisponibles.map(id => {
-                const nom = (asignaciones[cursoId] || []).find(x => x.grado_id === id)?.grado || id;
-                return (<option key={id} value={id}>{nom}</option>);
-              })}
-            </select>
-          </span>
-          <span>
-            <label style={{ marginRight: 8 }}>Sección:</label>
-            <select value={seccionId || ''} onChange={e => setSeccionId(Number(e.target.value) || 0)} disabled={!cursoId}>
-              <option value="">Todas</option>
-              {seccionesDisponibles.map(id => {
-                const nom = (asignaciones[cursoId] || []).find(x => x.seccion_id === id)?.seccion || id;
-                return (<option key={id} value={id}>{nom}</option>);
-              })}
-            </select>
-          </span>
-          <button onClick={cargarDatos} disabled={!cursoId}>Cargar</button>
-          <button onClick={exportCSV} disabled={alumnos.length === 0 || loading}>Exportar CSV</button>
-          <button onClick={exportPDF} disabled={alumnos.length === 0 || loading}>Generar PDF</button>
-        </div>
-      </div>
+    <section className="reportes-page">
+      <header className="reportes-heading">
+        <h1>Reportes</h1>
+        <p>Consulta el rendimiento de tus alumnos por curso, grado y sección.</p>
+      </header>
 
-      <div className="estudiantes-table" style={{ marginTop: 16 }}>
-        <div className="table-scroll">
-          <div className={`scroll-area${(alumnos.length === 0 || actividades.length === 0) ? ' no-data' : ''}`} style={{ overflowX: 'auto' }}>
-            <table>
-              <thead>
-                <tr>
-                  <th className="sticky-col sticky-col-1">DNI</th>
-                  <th className="sticky-col sticky-col-2">Apellidos</th>
-                  <th className="sticky-col sticky-col-3">Nombres</th>
-                  {actividades.map(a => (<th key={a.id}>{a.nombre}</th>))}
-                </tr>
-              </thead>
-              <tbody>
-                {alumnos.map(a => (
-                  <tr key={a.dni}>
-                    <td className="sticky-col sticky-col-1">{a.dni}</td>
-                    <td className="sticky-col sticky-col-2">{a.apellidos}</td>
-                    <td className="sticky-col sticky-col-3">{a.nombres}</td>
-                    {actividades.map(act => (
-                      <td key={`${act.id}-${a.dni}`}>{(notas[act.id] && notas[act.id][a.dni]) !== undefined ? notas[act.id][a.dni] : ''}</td>
-                    ))}
-                  </tr>
-                ))}
-                {alumnos.length === 0 && (
-                  <tr><td colSpan={3 + actividades.length}>{loading ? 'Cargando...' : 'Sin datos'}</td></tr>
-                )}
-              </tbody>
-            </table>
+      <section className="reportes-filter-card" aria-label="Filtros y exportación">
+        <div className="reportes-filter-grid">
+          <div className="reportes-filter-field">
+            <label htmlFor="report-course">Curso</label>
+            <select
+              id="report-course"
+              value={cursoId || ''}
+              onChange={(event) => {
+                const nextCourse = Number(event.target.value) || 0;
+                setCursoId(nextCourse);
+                setGradoId(0);
+                setSeccionId(0);
+                limpiarReporte();
+              }}
+            >
+              <option value="">Selecciona curso</option>
+              {cursos.map((course) => (
+                <option key={course.id} value={course.id}>{formatearCurso(course.nombre)}</option>
+              ))}
+            </select>
+          </div>
+          <div className="reportes-filter-field">
+            <label htmlFor="report-grade">Grado</label>
+            <select
+              id="report-grade"
+              value={gradoId || ''}
+              onChange={(event) => {
+                setGradoId(Number(event.target.value) || 0);
+                setSeccionId(0);
+                limpiarReporte();
+              }}
+              disabled={!cursoId}
+            >
+              <option value="">Todos</option>
+              {gradosDisponibles.map((id) => {
+                const name = asignacionesCurso.find((assignment) => Number(assignment.grado_id) === Number(id))?.grado || id;
+                return <option key={id} value={id}>{formatearGrado(name)}</option>;
+              })}
+            </select>
+          </div>
+          <div className="reportes-filter-field">
+            <label htmlFor="report-section">Sección</label>
+            <select
+              id="report-section"
+              value={seccionId || ''}
+              onChange={(event) => {
+                setSeccionId(Number(event.target.value) || 0);
+                limpiarReporte();
+              }}
+              disabled={!cursoId}
+            >
+              <option value="">Todas</option>
+              {seccionesDisponibles.map((id) => {
+                const name = asignacionesCurso.find((assignment) => Number(assignment.seccion_id) === Number(id))?.seccion || id;
+                return <option key={id} value={id}>{name}</option>;
+              })}
+            </select>
+          </div>
+          <div className="reportes-filter-field reportes-search-field">
+            <label htmlFor="report-search">Buscar alumno</label>
+            <input
+              id="report-search"
+              type="search"
+              value={busqueda}
+              onChange={(event) => setBusqueda(event.target.value)}
+              placeholder="Buscar alumno (DNI o nombre)"
+              disabled={!reporteCargado}
+            />
           </div>
         </div>
-      </div>
-    </>
+
+        <div className="reportes-filter-actions">
+          <button
+            type="button"
+            className="reportes-button reportes-button-primary"
+            onClick={cargarDatos}
+            disabled={!cursoId || loading}
+          >
+            <Filter size={16} aria-hidden="true" />
+            <span>{loading ? 'Cargando...' : 'Filtrar / Cargar'}</span>
+          </button>
+          <div className="reportes-export-actions">
+            <button
+              type="button"
+              className="reportes-button reportes-button-outline"
+              onClick={exportCSV}
+              disabled={filasReporte.length === 0 || loading}
+            >
+              <span>Exportar CSV</span>
+              <Download size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="reportes-button reportes-button-outline"
+              onClick={exportPDF}
+              disabled={filasReporte.length === 0 || loading}
+            >
+              <span>Generar PDF</span>
+              <Download size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="reportes-summary" aria-label="Resumen del reporte">
+        <article className="reportes-summary-card">
+          <span className="reportes-summary-icon reportes-summary-icon-blue"><UsersRound size={18} aria-hidden="true" /></span>
+          <div>
+            <span className="reportes-summary-label">Total de alumnos</span>
+            <strong>{filasReporte.length}</strong>
+            <small>Según los filtros aplicados</small>
+          </div>
+        </article>
+        <article className="reportes-summary-card">
+          <span className="reportes-summary-icon reportes-summary-icon-violet"><TrendingUp size={18} aria-hidden="true" /></span>
+          <div>
+            <span className="reportes-summary-label">Promedio general</span>
+            <strong>{promedioGeneral == null ? '—' : promedioGeneral}</strong>
+            <small>Promedios finales registrados</small>
+          </div>
+        </article>
+        <article className="reportes-summary-card">
+          <span className="reportes-summary-icon reportes-summary-icon-green"><CircleCheck size={18} aria-hidden="true" /></span>
+          <div>
+            <span className="reportes-summary-label">Porcentaje de aprobados</span>
+            <strong>{porcentajeAprobados == null ? '—' : `${porcentajeAprobados}%`}</strong>
+            <small>
+              {notaMinimaAprobatoria == null
+                ? 'Sin nota mínima disponible'
+                : `Nota mínima: ${notaMinimaAprobatoria}`}
+            </small>
+          </div>
+        </article>
+      </section>
+
+      {errorCarga && <p className="reportes-error" role="alert">{errorCarga}</p>}
+
+      <section className="reportes-table-card" aria-label="Reporte de calificaciones">
+        <div className="reportes-table-heading">
+          <div>
+            <h2>Rendimiento académico</h2>
+            <p>Calificaciones por bimestre y promedio final.</p>
+          </div>
+          {reporteCargado && (
+            <span className="reportes-row-count">{filasReporte.length} {filasReporte.length === 1 ? 'alumno' : 'alumnos'}</span>
+          )}
+        </div>
+        <div className="reportes-table-scroll">
+          <table className="reportes-table">
+            <thead>
+              <tr>
+                <th className="report-sticky report-sticky-dni" rowSpan={2} scope="col">DNI</th>
+                <th className="report-sticky report-sticky-name" rowSpan={2} scope="col">Apellidos y Nombres</th>
+                <th className="report-sticky report-sticky-grade" rowSpan={2} scope="col">Grado / Sección</th>
+                <th className="report-bimesters-heading" colSpan={4} scope="colgroup">Bimestres (B1 - B4)</th>
+                <th rowSpan={2} scope="col">Promedio Final</th>
+                <th rowSpan={2} scope="col">Estado</th>
+              </tr>
+              <tr>
+                <th scope="col">B1</th>
+                <th scope="col">B2</th>
+                <th scope="col">B3</th>
+                <th scope="col">B4</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filasReporte.map((row) => (
+                <tr key={row.dni}>
+                  <td className="report-sticky report-sticky-dni">{row.dni}</td>
+                  <td className="report-sticky report-sticky-name">{row.nombreCompleto}</td>
+                  <td className="report-sticky report-sticky-grade">{row.gradoSeccion}</td>
+                  {row.bimestres.map((grade, index) => (
+                    <td key={`${row.dni}-b${index + 1}`}>{grade == null ? '—' : grade}</td>
+                  ))}
+                  <td className="report-final-grade">{row.promedioFinal == null ? '—' : row.promedioFinal}</td>
+                  <td>
+                    <span className={`report-status report-status-${normalizarTexto(row.estado).replace(/\s+/g, '-')}`}>
+                      {row.estado}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+              {filasReporte.length === 0 && (
+                <tr>
+                  <td colSpan={9} className="reportes-empty-cell">
+                    {loading
+                      ? 'Cargando reporte...'
+                      : errorCarga
+                        ? 'No se pudo mostrar el reporte.'
+                        : !reporteCargado
+                          ? 'Selecciona un curso y elige «Filtrar / Cargar» para ver el reporte.'
+                          : busqueda
+                            ? 'No hay alumnos que coincidan con la búsqueda.'
+                            : 'No se encontraron alumnos para los filtros seleccionados.'}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
   );
 }

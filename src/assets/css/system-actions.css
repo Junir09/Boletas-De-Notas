@@ -1,0 +1,270 @@
+:root {
+  --system-primary: #3867e8;
+  --system-primary-hover: #2f59ca;
+  --system-secondary-text: #475569;
+  --system-secondary-border: #d7dfeb;
+  --system-danger-text: #b42332;
+  --system-danger-bg: #fff1f2;
+  --system-danger-border: #fecdd3;
+  --system-modal-border: #e5eaf1;
+  --system-modal-shadow: 0 24px 70px rgba(15, 23, 42, 0.2);
+}
+
+.app-loading {
+  display: flex;
+  min-height: 100vh;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: #f4f6fb;
+  color: #475569;
+  font: 600 0.95rem/1.4 system-ui, sans-serif;
+}
+
+.app-loading-spinner {
+  animation: app-loading-spin 0.9s linear infinite;
+  color: var(--system-primary);
+}
+
+@keyframes app-loading-spin {
+  to { transform: rotate(360deg); }
+}
+
+.admin-content button,
+.docente-content button,
+.alumnos-content button,
+.login-wrapper button {
+  box-sizing: border-box;
+  border: 1px solid var(--system-primary) !important;
+  border-radius: 9px !important;
+  background: var(--system-primary) !important;
+  box-shadow: none !important;
+  color: #fff !important;
+  font-family: inherit !important;
+  font-weight: 600;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.admin-content button:hover:not(:disabled),
+.docente-content button:hover:not(:disabled),
+.alumnos-content button:hover:not(:disabled),
+.login-wrapper button:hover:not(:disabled) {
+  border-color: var(--system-primary-hover) !important;
+  background: var(--system-primary-hover) !important;
+}
+
+.admin-content button:disabled,
+.docente-content button:disabled,
+.alumnos-content button:disabled,
+.login-wrapper button:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.admin-content button:focus-visible,
+.docente-content button:focus-visible,
+.alumnos-content button:focus-visible,
+.login-wrapper button:focus-visible {
+  outline: 3px solid rgba(56, 103, 232, 0.24);
+  outline-offset: 2px;
+}
+
+.admin-content .btn-secondary,
+.admin-content .btn-cancel,
+.admin-content .btn-icon,
+.admin-content .btn-menu,
+.admin-content .btn-edit,
+.admin-content .btn-edit-competency,
+.admin-content .configuracion-btn-secondary,
+.admin-content .cropper-zoom-button,
+.admin-content .close,
+.admin-content button[title],
+.admin-content button[aria-label],
+.admin-content .dropdown-menu-inline button,
+.docente-content .btn-secondary,
+.docente-content .btn-cancel,
+.docente-content .btn-icon,
+.docente-content .btn-menu,
+.docente-content .btn-edit,
+.docente-content .close,
+.docente-content button[title],
+.docente-content button[aria-label],
+.alumnos-content .btn-secondary,
+.alumnos-content .btn-cancel,
+.alumnos-content .btn-icon,
+.alumnos-content button[title],
+.alumnos-content button[aria-label],
+.login-wrapper .btn-secondary,
+.login-wrapper .btn-cancel,
+.login-wrapper button[title],
+.login-wrapper button[aria-label],
+.admin-content .modal-actions > button:first-child:not(:last-child),
+.docente-content .modal-actions > button:first-child:not(:last-child),
+.admin-content .configuracion-modal-actions > button:first-child:not(:last-child),
+.admin-content .lista-estudiantes-modal-actions > button:first-child:not(:last-child) {
+  border-color: var(--system-secondary-border) !important;
+  background: #fff !important;
+  color: var(--system-secondary-text) !important;
+}
+
+.admin-content .btn-secondary:hover:not(:disabled),
+.admin-content .btn-cancel:hover:not(:disabled),
+.admin-content .btn-icon:hover:not(:disabled),
+.admin-content .btn-menu:hover:not(:disabled),
+.admin-content .btn-edit:hover:not(:disabled),
+.admin-content .btn-edit-competency:hover:not(:disabled),
+.admin-content .configuracion-btn-secondary:hover:not(:disabled),
+.admin-content .cropper-zoom-button:hover:not(:disabled),
+.admin-content .close:hover:not(:disabled),
+.admin-content button[title]:hover:not(:disabled),
+.admin-content button[aria-label]:hover:not(:disabled),
+.admin-content .dropdown-menu-inline button:hover:not(:disabled),
+.docente-content .btn-secondary:hover:not(:disabled),
+.docente-content .btn-cancel:hover:not(:disabled),
+.docente-content .btn-icon:hover:not(:disabled),
+.docente-content .btn-menu:hover:not(:disabled),
+.docente-content .btn-edit:hover:not(:disabled),
+.docente-content .close:hover:not(:disabled),
+.docente-content button[title]:hover:not(:disabled),
+.docente-content button[aria-label]:hover:not(:disabled),
+.alumnos-content .btn-secondary:hover:not(:disabled),
+.alumnos-content .btn-cancel:hover:not(:disabled),
+.alumnos-content .btn-icon:hover:not(:disabled),
+.alumnos-content button[title]:hover:not(:disabled),
+.alumnos-content button[aria-label]:hover:not(:disabled),
+.login-wrapper .btn-secondary:hover:not(:disabled),
+.login-wrapper .btn-cancel:hover:not(:disabled),
+.login-wrapper button[title]:hover:not(:disabled),
+.login-wrapper button[aria-label]:hover:not(:disabled),
+.admin-content .modal-actions > button:first-child:not(:last-child):hover:not(:disabled),
+.docente-content .modal-actions > button:first-child:not(:last-child):hover:not(:disabled),
+.admin-content .configuracion-modal-actions > button:first-child:not(:last-child):hover:not(:disabled),
+.admin-content .lista-estudiantes-modal-actions > button:first-child:not(:last-child):hover:not(:disabled) {
+  border-color: #b9c5d6 !important;
+  background: #f5f7fa !important;
+}
+
+.admin-content .btn-danger,
+.admin-content .btn-delete,
+.admin-content .btn-delete-assignment,
+.admin-content .btn-delete-competency,
+.admin-content .btn-bulk-delete,
+.admin-content .configuracion-btn-danger,
+.admin-content .logo-remove,
+.docente-content .btn-danger,
+.docente-content .btn-delete,
+.docente-content .school-period-close,
+.alumnos-content .btn-danger,
+.alumnos-content .btn-delete,
+.login-wrapper .btn-danger {
+  border-color: var(--system-danger-border) !important;
+  background: var(--system-danger-bg) !important;
+  color: var(--system-danger-text) !important;
+}
+
+.admin-content .btn-danger:hover:not(:disabled),
+.admin-content .btn-delete:hover:not(:disabled),
+.admin-content .btn-delete-assignment:hover:not(:disabled),
+.admin-content .btn-delete-competency:hover:not(:disabled),
+.admin-content .btn-bulk-delete:hover:not(:disabled),
+.admin-content .configuracion-btn-danger:hover:not(:disabled),
+.admin-content .logo-remove:hover:not(:disabled),
+.docente-content .btn-danger:hover:not(:disabled),
+.docente-content .btn-delete:hover:not(:disabled),
+.docente-content .school-period-close:hover:not(:disabled),
+.alumnos-content .btn-danger:hover:not(:disabled),
+.alumnos-content .btn-delete:hover:not(:disabled),
+.login-wrapper .btn-danger:hover:not(:disabled) {
+  border-color: #fda4af !important;
+  background: #ffe4e6 !important;
+  color: #9f1239 !important;
+}
+
+.admin-content .btn-primary,
+.admin-content .btn-save,
+.admin-content .btn-register-student,
+.admin-content .btn-register-teacher,
+.admin-content .configuracion-btn-primary,
+.docente-content .btn-primary,
+.docente-content .btn-save,
+.alumnos-content .btn-primary,
+.login-wrapper .btn-primary,
+.admin-content .modal-actions > button:last-child:not(.btn-secondary):not(.btn-danger):not(.configuracion-btn-secondary):not(.configuracion-btn-danger),
+.docente-content .modal-actions > button:last-child:not(.btn-secondary):not(.btn-danger),
+.admin-content .configuracion-modal-actions > button:last-child:not(.configuracion-btn-secondary):not(.configuracion-btn-danger),
+.admin-content .lista-estudiantes-modal-actions > button:last-child:not(.btn-secondary):not(.btn-danger) {
+  border-color: var(--system-primary) !important;
+  background: var(--system-primary) !important;
+  color: #fff !important;
+}
+
+.admin-content .btn-primary:hover:not(:disabled),
+.admin-content .btn-save:hover:not(:disabled),
+.admin-content .btn-register-student:hover:not(:disabled),
+.admin-content .btn-register-teacher:hover:not(:disabled),
+.admin-content .configuracion-btn-primary:hover:not(:disabled),
+.docente-content .btn-primary:hover:not(:disabled),
+.docente-content .btn-save:hover:not(:disabled),
+.alumnos-content .btn-primary:hover:not(:disabled),
+.login-wrapper .btn-primary:hover:not(:disabled),
+.admin-content .modal-actions > button:last-child:not(.btn-secondary):not(.btn-danger):not(.configuracion-btn-secondary):not(.configuracion-btn-danger):hover:not(:disabled),
+.docente-content .modal-actions > button:last-child:not(.btn-secondary):not(.btn-danger):hover:not(:disabled),
+.admin-content .configuracion-modal-actions > button:last-child:not(.configuracion-btn-secondary):not(.configuracion-btn-danger):hover:not(:disabled),
+.admin-content .lista-estudiantes-modal-actions > button:last-child:not(.btn-secondary):not(.btn-danger):hover:not(:disabled) {
+  border-color: var(--system-primary-hover) !important;
+  background: var(--system-primary-hover) !important;
+}
+
+.admin-content .modal-overlay,
+.docente-content .modal-overlay,
+.alumnos-content .modal-overlay,
+.login-wrapper .modal-overlay,
+.admin-content .configuracion-modal-overlay,
+.admin-content .lista-estudiantes-modal-overlay {
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(4px);
+}
+
+.admin-content .modal-card,
+.docente-content .modal-card,
+.alumnos-content .modal-card,
+.login-wrapper .modal-card,
+.admin-content .configuracion-modal-card,
+.admin-content .lista-estudiantes-modal-card {
+  box-sizing: border-box;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  border: 1px solid var(--system-modal-border) !important;
+  border-radius: 16px !important;
+  background: #fff !important;
+  box-shadow: var(--system-modal-shadow) !important;
+  color: #334155;
+  font-family: inherit;
+}
+
+.admin-content .modal-card h3,
+.admin-content .modal-card h4,
+.docente-content .modal-card h3,
+.docente-content .modal-card h4,
+.admin-content .configuracion-modal-card h3,
+.admin-content .lista-estudiantes-modal-card h3 {
+  color: #172033;
+  font-family: inherit;
+  font-weight: 700;
+}
+
+.admin-content .modal-actions,
+.docente-content .modal-actions,
+.admin-content .configuracion-modal-actions,
+.admin-content .lista-estudiantes-modal-actions {
+  gap: 10px;
+}
+
+.admin-content .modal-actions > button:only-child,
+.docente-content .modal-actions > button:only-child,
+.admin-content .configuracion-modal-actions > button:only-child,
+.admin-content .lista-estudiantes-modal-actions > button:only-child {
+  border-color: var(--system-primary) !important;
+  background: var(--system-primary) !important;
+  color: #fff !important;
+}

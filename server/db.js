@@ -1,13 +1,14 @@
 // Conexión MySQL (XAMPP) para la BD 'Boletas'
 // Requiere instalar dependencia: npm install mysql2
 
+require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
 const mysql = require('mysql2/promise');
 
-const DB_HOST = process.env.DB_HOST || 'gateway01.us-east-1.prod.aws.tidbcloud.com';
-const DB_USER = process.env.DB_USER || 'tezPfXBLBczYeBc.root';
-const DB_PASSWORD = process.env.DB_PASSWORD || '2aMfaqM0ahICCAv9'; // por defecto en XAMPP es vacío
-const DB_NAME = process.env.DB_NAME || 'test';
-const DB_PORT = process.env.DB_PORT ? Number(process.env.DB_PORT) : 4000;
+const DB_HOST = process.env.DB_HOST || '127.0.0.1';
+const DB_USER = process.env.DB_USER || 'root';
+const DB_PASSWORD = process.env.DB_PASSWORD || '';
+const DB_NAME = process.env.DB_NAME || 'boletas';
+const DB_PORT = process.env.DB_PORT ? Number(process.env.DB_PORT) : 3306;
 
 // Habilitar SSL si la variable DB_SSL es 'true' O si el host es de TiDB Cloud
 const useSSL = process.env.DB_SSL === 'true' || DB_HOST.includes('tidbcloud');

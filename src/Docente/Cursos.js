@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import '../assets/css/docente/cursos.css';
 import { api } from '../api';
+import { ArrowRight, UsersRound } from 'lucide-react';
 
 export default function Cursos({ docente = null, cursos = [], loading = false, asignaciones = {}, onIrBoletas }) {
   const [modalOpen, setModalOpen] = useState(false);
@@ -10,6 +11,45 @@ export default function Cursos({ docente = null, cursos = [], loading = false, a
   const scrollRef = useRef(null);
   const [scrollMax, setScrollMax] = useState(0);
   const [scrollVal, setScrollVal] = useState(0);
+
+  const nombreDocente = String(
+    docente?.nombre || `${docente?.nombres || ''} ${docente?.apellidos || ''}`
+  ).trim() || 'Docente';
+
+  const normalizar = (value) => String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+  const mostrarNombreCurso = (value) => {
+    const nombre = String(value || '');
+    const normalizado = normalizar(nombre);
+    if (normalizado === 'matematicas') return 'Matemáticas';
+    if (normalizado === 'matematica') return 'Matemática';
+    return nombre;
+  };
+
+  const mostrarGrado = (value) => {
+    const nombre = normalizar(value);
+    const numero = nombre.match(/\d+/);
+    if (numero) return `${numero[0]}.°`;
+    const ordinales = { primero: 1, segundo: 2, tercero: 3, cuarto: 4, quinto: 5, sexto: 6 };
+    const ordinal = Object.keys(ordinales).find((key) => nombre.startsWith(key));
+    return ordinal ? `${ordinales[ordinal]}.°` : String(value || 'Grado');
+  };
+
+  const irABoletas = (curso, asignacion) => {
+    if (!asignacion || !onIrBoletas) return;
+    onIrBoletas({
+      cursoId: curso.id,
+      cursoNombre: mostrarNombreCurso(curso.nombre),
+      gradoId: asignacion.grado_id,
+      gradoNombre: mostrarGrado(asignacion.grado),
+      seccionId: asignacion.seccion_id,
+      seccionNombre: asignacion.seccion
+    });
+  };
 
   const verAlumnos = async (curso) => {
     setCursoActual(curso);
@@ -41,31 +81,92 @@ export default function Cursos({ docente = null, cursos = [], loading = false, a
   }, [modalAlumnos, modalOpen]);
   return (
     <>
-      <h1>{`Bienvenido${docente && docente.nombre ? ` ${docente.nombre}` : ''}`}</h1>
-      <p>Mis Cursos</p>
-      <p>Gestiona tus cursos asignados y consulta sus estudiantes.</p>
-      {loading && <p>Cargando...</p>}
-      {!loading && cursos.length === 0 && <p>No tienes cursos asignados.</p>}
-      {!loading && cursos.length > 0 && (
-        <div className="cursos-grid">
-          {cursos.map(c => (
-            <div key={c.id} className="curso-card">
-              <h3>{c.nombre}</h3>
-              <p>{c.descripcion || 'Sin descripción'}</p>
-              <span className="badge" onClick={() => verAlumnos(c)}>{(c.alumnos ?? 0)} alumnos</span>
-              {Array.isArray(asignaciones[c.id]) && asignaciones[c.id].length > 0 && (
-                <div className="inline-actions" style={{ marginTop: 8 }}>
-                  {asignaciones[c.id].map((a, idx) => (
-                    <button key={idx} className="badge" onClick={() => onIrBoletas && onIrBoletas({ cursoId: c.id, cursoNombre: c.nombre, gradoId: a.grado_id, gradoNombre: a.grado, seccionId: a.seccion_id, seccionNombre: a.seccion })}>
-                      {a.grado}{a.seccion ? ` ${a.seccion}` : ''}: {a.alumnos}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
+      <section className="docente-cursos">
+        <header className="docente-cursos-heading">
+          <h1>Bienvenido, {nombreDocente}</h1>
+          <p>Gestiona tus cursos asignados y consulta sus estudiantes</p>
+        </header>
+
+        <div className="docente-cursos-section-heading">
+          <h2>Mis cursos</h2>
+          {!loading && cursos.length > 0 && (
+            <span className="docente-cursos-count">
+              {cursos.length} {cursos.length === 1 ? 'curso' : 'cursos'}
+            </span>
+          )}
         </div>
-      )}
+
+        {loading && <p className="docente-cursos-status">Cargando cursos asignados...</p>}
+        {!loading && cursos.length === 0 && (
+          <div className="docente-cursos-empty">
+            <h3>No tienes cursos asignados</h3>
+            <p>Cuando se te asignen cursos, aparecerán aquí.</p>
+          </div>
+        )}
+        {!loading && cursos.length > 0 && (
+          <div className="docente-cursos-grid">
+            {cursos.map((curso) => {
+              const secciones = Array.isArray(asignaciones[curso.id]) ? asignaciones[curso.id] : [];
+              const primeraSeccion = secciones[0];
+              const cantidadAlumnos = Math.max(0, Number(curso.alumnos) || 0);
+              const alumnosTexto = `${cantidadAlumnos} ${cantidadAlumnos === 1 ? 'alumno registrado' : 'alumnos registrados'}`;
+              const descripcion = String(curso.descripcion || '').trim();
+              const nombreCurso = mostrarNombreCurso(curso.nombre);
+
+              return (
+                <article key={curso.id} className="docente-curso-card">
+                  <span className="docente-curso-accent" aria-hidden="true" />
+                  <div className="docente-curso-body">
+                    <span className="docente-curso-kicker">CURSO</span>
+                    <h3>{nombreCurso}</h3>
+                    {descripcion && <p className="docente-curso-description">{descripcion}</p>}
+                    <button
+                      type="button"
+                      className="docente-students-badge"
+                      onClick={() => verAlumnos(curso)}
+                      aria-label={`Ver ${alumnosTexto} de ${nombreCurso}`}
+                    >
+                      <UsersRound size={16} aria-hidden="true" />
+                      <span>{alumnosTexto}</span>
+                    </button>
+                    {secciones.length > 0 && (
+                      <div className="docente-sections" aria-label="Secciones asignadas">
+                        {secciones.map((asignacion, idx) => {
+                          const grado = mostrarGrado(asignacion.grado);
+                          const seccion = String(asignacion.seccion || '').trim();
+                          const cantidad = Math.max(0, Number(asignacion.alumnos) || 0);
+                          const count = `${cantidad} ${cantidad === 1 ? 'alumno' : 'alumnos'}`;
+                          const label = `${grado}${seccion ? ` ${seccion}` : ''} · ${count}`;
+                          return (
+                            <button
+                              key={`${asignacion.grado_id}-${asignacion.seccion_id}-${idx}`}
+                              type="button"
+                              className="docente-section-chip"
+                              onClick={() => irABoletas(curso, asignacion)}
+                              aria-label={`Gestionar notas: ${label}`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="docente-curso-footer"
+                    onClick={() => irABoletas(curso, primeraSeccion)}
+                    disabled={!primeraSeccion || !onIrBoletas}
+                  >
+                    <span>Gestionar notas</span>
+                    <ArrowRight size={17} aria-hidden="true" />
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {modalOpen && (
         <div className="modal-overlay">

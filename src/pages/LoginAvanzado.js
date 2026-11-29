@@ -1,90 +1,172 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import '../assets/css/login.css';
-import { Eye, EyeOff } from 'lucide-react';
+import logoDefault from '../assets/images/logo.png';
+import { Eye, EyeOff, Loader2 } from 'lucide-react';
 
 function LoginAvanzado({ onSuccess }) {
   const [usuario, setUsuario] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [loginMode, setLoginMode] = useState('docente');
+  const [loading, setLoading] = useState(false);
+  const [logoUrl, setLogoUrl] = useState(logoDefault);
+  const logoActivationRef = useRef({ clicks: 0, lastClick: 0 });
 
-  const esSoloDigitos = (v) => /^\d+$/.test(v);
+  useEffect(() => {
+    try {
+      const config = JSON.parse(localStorage.getItem('config') || '{}');
+      if (config.logoDataUrl) setLogoUrl(config.logoDataUrl);
+    } catch (configError) {
+      console.error('No se pudo cargar el logotipo institucional.', configError);
+    }
+  }, []);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const cambiarModo = () => {
+    setLoginMode((current) => current === 'docente' ? 'administrador' : 'docente');
+    setUsuario('');
+    setPassword('');
+    setError('');
+    setShowPassword(false);
+  };
+
+  const activarModoDiscreto = () => {
+    if (loading) return;
+    const now = Date.now();
+    const activation = logoActivationRef.current;
+    const clicks = now - activation.lastClick > 2000 ? 1 : activation.clicks + 1;
+    logoActivationRef.current = { clicks, lastClick: now };
+    if (clicks === 5) {
+      logoActivationRef.current = { clicks: 0, lastClick: 0 };
+      cambiarModo();
+    }
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (loading) return;
     const u = usuario.trim();
-    const p = password.trim();
-    if (!u) { setError('Ingresa DNI'); return; }
-    if (!p) { setError('Ingresa tu contraseña'); return; }
-
-    // Administrador
-    let cfg = {};
-    try { cfg = JSON.parse(localStorage.getItem('config') || '{}'); } catch {}
-    const adminUser = String(cfg.adminUser || 'user');
-    const adminPassword = String(cfg.adminPassword || 'superuser');
-    if (u === adminUser && p === adminPassword) {
-      setError('');
-      onSuccess('/administrador');
+    const p = password;
+    if (!u) {
+      setError(loginMode === 'docente' ? 'Ingresa tu DNI' : 'Ingresa tu usuario');
       return;
     }
-
-    // Docente por DNI (solo dígitos, mínimo 8)
-    if (esSoloDigitos(u)) {
-      if (u.length < 8) { setError('El DNI debe tener al menos 8 dígitos'); return; }
-      try {
-        const resp = await fetch(api('/api/login/docente'), {
+    if (loginMode === 'docente' && !/^\d{8}$/.test(u)) {
+      setError('El DNI debe tener 8 dígitos numéricos');
+      return;
+    }
+    if (!p.trim()) {
+      setError('Ingresa tu contraseña');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      if (loginMode === 'administrador') {
+        const response = await fetch(api('/api/login/admin'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ dni: u, password: p })
+          body: JSON.stringify({ username: u, password: p })
         });
-        const data = await resp.json();
-        if (!resp.ok || !data.ok) { setError(data.error || 'Credenciales inválidas'); return; }
-        setError('');
-        try { localStorage.setItem('dni', u); } catch {}
-        onSuccess('/docente');
-      } catch (err) {
-        console.error(err);
-        setError('No se pudo conectar al servidor');
+        const data = await response.json();
+        if (!response.ok || !data.ok) {
+          setError(data.error || 'Credenciales de administrador inválidas');
+          return;
+        }
+        localStorage.setItem('authToken', data.token);
+        onSuccess('/administrador');
+        return;
       }
-      return;
-    }
 
-    // Otros usuarios no soportados (usar login clásico de alumno)
-    setError('Este acceso es solo para Docente. Usa el inicio de boleta.');
+      const response = await fetch(api('/api/login/docente'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dni: u, password: p })
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) {
+        setError(data.error || 'Credenciales inválidas');
+        return;
+      }
+      localStorage.setItem('dni', u);
+      localStorage.setItem('authToken', data.token);
+      const managementRoles = ['coordinacion', 'secretaria', 'subdireccion'];
+      onSuccess(managementRoles.includes(data.role) ? '/administrador' : '/docente');
+    } catch (requestError) {
+      console.error(requestError);
+      setError('No se pudo conectar al servidor');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
-    <div className="login-wrapper">
-      <form className="login-card" onSubmit={handleSubmit}>
-        <h1>Login De Docentes</h1>
-        <p>Ingresa DNI y contraseña</p>
-
-        <div className="field">
-          <label>Usuario</label>
-          <input
-            type="text"
-            value={usuario}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (/^\d+$/.test(v)) {
-                setUsuario(v.slice(0, 8));
-              } else {
-                setUsuario(v);
+    <div className="login-wrapper login-wrapper--institution">
+      <form className="login-card login-card--institution" onSubmit={handleSubmit} noValidate>
+        <header className="login-institution-heading">
+          <img
+            src={logoUrl}
+            alt="Logotipo institucional"
+            className="login-institution-logo"
+            role="button"
+            tabIndex={0}
+            onClick={activarModoDiscreto}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                activarModoDiscreto();
               }
             }}
-            placeholder="Ingresa tu DNI"
-            inputMode="text"
+          />
+          <span className="login-portal-badge">
+            {loginMode === 'docente' ? 'Portal Docente' : 'Portal Administrador'}
+          </span>
+          <h1>Acceso institucional</h1>
+          <p>
+            {loginMode === 'docente'
+              ? 'Ingresa con tus credenciales de personal docente'
+              : 'Ingresa con tus credenciales de administrador'}
+          </p>
+        </header>
+
+        <div className="field login-institution-field">
+          <label htmlFor="institution-user">{loginMode === 'docente' ? 'DNI' : 'Usuario'}</label>
+          <input
+            id="institution-user"
+            type="text"
+            value={usuario}
+            maxLength={loginMode === 'docente' ? 8 : 64}
+            inputMode={loginMode === 'docente' ? 'numeric' : 'text'}
+            pattern={loginMode === 'docente' ? '[0-9]{8}' : undefined}
+            autoComplete="username"
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? 'institution-login-error' : undefined}
+            onChange={(event) => {
+              const nextValue = loginMode === 'docente'
+                ? event.target.value.replace(/\D/g, '').slice(0, 8)
+                : event.target.value;
+              setUsuario(nextValue);
+              if (error) setError('');
+            }}
+            placeholder={loginMode === 'docente' ? 'Documento de identidad' : 'Usuario de administrador'}
           />
         </div>
 
-        <div className="field">
-          <label>Contraseña</label>
+        <div className="field login-institution-field">
+          <label htmlFor="institution-password">Contraseña</label>
           <div className="password-input">
             <input
+              id="institution-password"
               type={showPassword ? 'text' : 'password'}
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? 'institution-login-error' : undefined}
+              onChange={(event) => {
+                setPassword(event.target.value);
+                if (error) setError('');
+              }}
               placeholder="Ingresa tu contraseña"
             />
             <button
@@ -98,15 +180,24 @@ function LoginAvanzado({ onSuccess }) {
           </div>
         </div>
 
-        {error && <div className="error">{error}</div>}
-
-        <div className="actions">
-          <button type="submit">Acceder</button>
+        <div
+          id="institution-login-error"
+          className={`login-institution-error${error ? ' is-visible' : ''}`}
+          role={error ? 'alert' : undefined}
+          aria-live="polite"
+        >
+          {error || ' '}
         </div>
-        
-        <div className="footnote">
-          ¿Quieres volver al inicio?
-          <a href="/" style={{ marginLeft: 6 }}>Ir al inicio</a>
+
+        <div className="actions login-institution-actions">
+          <button type="submit" disabled={loading}>
+            {loading ? <Loader2 size={17} className="login-institution-spinner" aria-hidden="true" /> : null}
+            <span>{loading ? 'Ingresando...' : 'Acceder'}</span>
+          </button>
+        </div>
+
+        <div className="login-institution-footer">
+          <a href="/">← Volver al inicio</a>
         </div>
       </form>
     </div>

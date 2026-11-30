@@ -456,3 +456,26 @@
     grid-column: auto;
   }
 }
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 8mm;
+  }
+
+  .boletas-toolbar,
+  .boletas-card-header,
+  .boletas-action-heading,
+  .boletas-action-cell {
+    display: none !important;
+  }
+
+  .boletas-card,
+  .boletas-table {
+    border-collapse: collapse;
+  }
+
+  .boletas-table tbody tr {
+    break-inside: avoid;
+  }
+}

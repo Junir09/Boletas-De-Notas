@@ -31,6 +31,9 @@ const formatearNombreCompetencia = (nombre) => {
 function Cursos() {
   const [cursosDisponibles, setCursosDisponibles] = useState([]);
   const [cursos, setCursos] = useState([]);
+  const [clasificacionesCursos, setClasificacionesCursos] = useState([]);
+  const [cursoAreaId, setCursoAreaId] = useState(0);
+  const [cursoTransversalId, setCursoTransversalId] = useState(0);
   const [grados, setGrados] = useState([]);
   const [secciones, setSecciones] = useState([]);
   const [asignaciones, setAsignaciones] = useState([]);
@@ -53,14 +56,20 @@ function Cursos() {
 
   const cargarDatos = async () => {
     try {
-      const [rDisp, rCursos] = await Promise.all([
+      const [rDisp, rCursos, rClasificaciones] = await Promise.all([
         fetch(api('/api/cursos/disponibles')),
-        fetch(api('/api/cursos'))
+        fetch(api('/api/cursos')),
+        fetch(api('/api/cursos/clasificaciones'))
       ]);
-      const [jDisp, jCursos] = await Promise.all([rDisp.json(), rCursos.json()]);
-      if (!rDisp.ok || !jDisp.ok || !rCursos.ok || !jCursos.ok) throw new Error('No se pudo cargar cursos');
+      const [jDisp, jCursos, jClasificaciones] = await Promise.all([
+        rDisp.json(), rCursos.json(), rClasificaciones.json()
+      ]);
+      if (!rDisp.ok || !jDisp.ok || !rCursos.ok || !jCursos.ok || !rClasificaciones.ok || !jClasificaciones.ok) {
+        throw new Error(jClasificaciones.error || 'No se pudo cargar cursos');
+      }
       setCursosDisponibles(jDisp.ok && Array.isArray(jDisp.data) ? jDisp.data : []);
       setCursos(jCursos.ok && Array.isArray(jCursos.data) ? jCursos.data : []);
+      setClasificacionesCursos(Array.isArray(jClasificaciones.data) ? jClasificaciones.data : []);
     } catch (e) {
       setModal({ visible: true, type: 'error', message: e.message || 'No se pudo cargar cursos' });
     }
@@ -219,6 +228,47 @@ function Cursos() {
       setModal({ visible: true, type: 'success', message: 'Curso asignado al grado y sección' });
     } catch (e) {
       setModal({ visible: true, type: 'error', message: e.message || 'No se pudo asignar el curso' });
+    }
+  };
+
+  const clasificarCurso = async (type, courseId) => {
+    const id = Number(courseId || 0);
+    if (!id) {
+      setModal({ visible: true, type: 'error', message: 'Selecciona un curso para clasificar' });
+      return;
+    }
+    try {
+      const response = await fetch(api(`/api/cursos/${id}/clasificacion`), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tipo: type })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        setModal({ visible: true, type: 'error', message: result.error || 'No se pudo clasificar el curso' });
+        return;
+      }
+      if (type === 'area_curricular') setCursoAreaId(0);
+      else setCursoTransversalId(0);
+      await cargarDatos();
+      setModal({ visible: true, type: 'success', message: 'Curso clasificado correctamente' });
+    } catch (e) {
+      setModal({ visible: true, type: 'error', message: e.message || 'No se pudo clasificar el curso' });
+    }
+  };
+
+  const quitarClasificacion = async (courseId) => {
+    try {
+      const response = await fetch(api(`/api/cursos/${courseId}/clasificacion`), { method: 'DELETE' });
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        setModal({ visible: true, type: 'error', message: result.error || 'No se pudo quitar la clasificación' });
+        return;
+      }
+      await cargarDatos();
+      setModal({ visible: true, type: 'success', message: 'Clasificación quitada' });
+    } catch (e) {
+      setModal({ visible: true, type: 'error', message: e.message || 'No se pudo quitar la clasificación' });
     }
   };
 
@@ -480,6 +530,89 @@ function Cursos() {
               {asignaciones.length === 0 && <tr><td colSpan={4}>No hay asignaciones registradas</td></tr>}
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <section className="course-classification-section course-card">
+        <div>
+          <h3>Áreas curriculares y competencias transversales</h3>
+          <p>Organiza los cursos que ya creaste. Un curso puede pertenecer a una de estas categorías.</p>
+        </div>
+        <div className="course-classification-grid">
+          {[
+            {
+              type: 'area_curricular',
+              title: 'Áreas curriculares',
+              description: 'Clasifica aquí cursos como Matemáticas o Comunicación.',
+              label: 'Curso para el área curricular',
+              selectedId: cursoAreaId,
+              onChange: setCursoAreaId
+            },
+            {
+              type: 'competencia_transversal',
+              title: 'Competencias transversales',
+              description: 'Clasifica aquí cursos como Tutoría.',
+              label: 'Curso para la competencia transversal',
+              selectedId: cursoTransversalId,
+              onChange: setCursoTransversalId
+            }
+          ].map((category) => {
+            const assignedCourses = clasificacionesCursos.filter((item) => item.tipo === category.type);
+            return (
+              <div className="course-classification-card" key={category.type}>
+                <h4>{category.title}</h4>
+                <p>{category.description}</p>
+                <div className="course-classification-controls">
+                  <div className="field">
+                    <label htmlFor={`classification-${category.type}`}>{category.label}</label>
+                    <select
+                      id={`classification-${category.type}`}
+                      value={category.selectedId || ''}
+                      onChange={(event) => category.onChange(Number(event.target.value) || 0)}
+                    >
+                      <option value="">Selecciona un curso</option>
+                      {cursos.map((course) => (
+                        <option key={course.id} value={course.id}>{formatearNombreCurso(course.nombre)}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => clasificarCurso(category.type, category.selectedId)}
+                    disabled={!category.selectedId}
+                  >
+                    Agregar
+                  </button>
+                </div>
+                <div className="table">
+                  <table>
+                    <thead><tr><th>Curso clasificado</th><th>Acciones</th></tr></thead>
+                    <tbody>
+                      {assignedCourses.map((course) => (
+                        <tr key={course.curso_id}>
+                          <td>{formatearNombreCurso(course.nombre)}</td>
+                          <td className="inline-actions">
+                            <button
+                              type="button"
+                              className="btn-delete-assignment"
+                              onClick={() => quitarClasificacion(course.curso_id)}
+                              title={`Quitar clasificación de ${formatearNombreCurso(course.nombre)}`}
+                              aria-label={`Quitar clasificación de ${formatearNombreCurso(course.nombre)}`}
+                            >
+                              Quitar
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {assignedCourses.length === 0 && (
+                        <tr><td colSpan={2} className="table-empty">Aún no hay cursos en esta categoría.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
 

@@ -144,6 +144,7 @@ app.use('/api', (req, res, next) => {
       || req.path.startsWith('/promedio-detalle')
       || req.path.startsWith('/periodos-escolares')
       || req.path.startsWith('/curso-grado')
+      || req.path === '/cursos/clasificaciones'
       || req.path === '/boleta-anual';
     if (!sensitiveRead) return next();
     return requireAuth(req, res, () => {
@@ -156,6 +157,7 @@ app.use('/api', (req, res, next) => {
       if (req.path === '/estudiantes') return requireRole(['admin', 'alumno'])(req, res, next);
       if (req.path === '/alumnos/inicio') return requireRole(['alumno'])(req, res, next);
       if (req.path === '/admin/resumen') return requireRole(['admin'])(req, res, next);
+      if (req.path === '/cursos/clasificaciones') return requireRole(['admin'])(req, res, next);
       if (req.path.startsWith('/docentes')) return requireRole(['admin', 'docente', 'alumno'])(req, res, next);
       if (req.path.startsWith('/periodos-escolares')) return requireRole(['admin', 'docente'])(req, res, next);
       return requireRole(['admin', 'docente', 'alumno'])(req, res, next);
@@ -175,6 +177,9 @@ async function ensureSchema() {
   try {
     await pool.query(
       'CREATE TABLE IF NOT EXISTS cursos (id INT UNSIGNED NOT NULL AUTO_INCREMENT, nombre VARCHAR(120) NOT NULL, descripcion VARCHAR(255) NULL, PRIMARY KEY (id), UNIQUE KEY uniq_cursos_nombre (nombre)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    await pool.query(
+      'CREATE TABLE IF NOT EXISTS curso_clasificacion (id INT UNSIGNED NOT NULL AUTO_INCREMENT, curso_id INT UNSIGNED NOT NULL, tipo VARCHAR(32) NOT NULL, PRIMARY KEY (id), UNIQUE KEY uniq_curso_clasificacion_curso (curso_id), KEY idx_curso_clasificacion_tipo (tipo), CONSTRAINT fk_curso_clasificacion_curso FOREIGN KEY (curso_id) REFERENCES cursos (id) ON DELETE CASCADE ON UPDATE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
     await pool.query(
       'CREATE TABLE IF NOT EXISTS docente_curso (id INT UNSIGNED NOT NULL AUTO_INCREMENT, dni VARCHAR(20) NOT NULL, curso_id INT UNSIGNED NOT NULL, PRIMARY KEY (id), UNIQUE KEY uniq_docente_curso (dni, curso_id), KEY idx_docente_curso_dni (dni), KEY idx_docente_curso_curso (curso_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
@@ -843,7 +848,12 @@ app.get('/api/curso-actividades', async (req, res) => {
       LEFT JOIN periodo_escolar pe ON pe.id = ca.periodo_escolar_id
       WHERE ca.curso_id = ? AND ca.grado_id = ? AND ca.periodo_escolar_id = ?
     `;
-    if (seccionId) { sql += ' AND ca.seccion_id = ?'; params.push(seccionId); } else { sql += ' AND ca.seccion_id IS NULL'; }
+    if (seccionId) {
+      sql += ' AND (ca.seccion_id IS NULL OR ca.seccion_id = ?)';
+      params.push(seccionId);
+    } else {
+      sql += ' AND ca.seccion_id IS NULL';
+    }
     sql += ' ORDER BY ca.orden, ca.id';
     const [rows] = await pool.query(sql, params);
     res.json({ ok: true, data: rows });
@@ -995,15 +1005,21 @@ app.get('/api/boleta-anual', async (req, res) => {
     const [rows] = await pool.query(`
       SELECT pe.anio, pe.promedio_minimo, ca.grado_id, g.nombre AS grado,
              c.id AS curso_id, c.nombre AS curso,
-             cc.nombre AS competencia, an.nota
+             cc.nombre AS competencia, an.nota,
+             CASE WHEN ccl.tipo = 'competencia_transversal'
+               THEN 'competencia_transversal' ELSE 'area_curricular'
+             END AS tipo_clasificacion
       FROM actividad_nota an
       JOIN curso_actividad ca ON ca.id = an.actividad_id
       JOIN periodo_escolar pe ON pe.id = ca.periodo_escolar_id
       JOIN grados g ON g.id = ca.grado_id
       JOIN cursos c ON c.id = ca.curso_id
       LEFT JOIN curso_competencia cc ON cc.id = ca.competencia_id
+      LEFT JOIN curso_clasificacion ccl ON ccl.curso_id = c.id
       WHERE an.estudiante_dni = ? AND ca.tipo = 'anual'
-      ORDER BY pe.anio, ca.grado_id, c.nombre, cc.orden, ca.id
+      ORDER BY pe.anio, ca.grado_id,
+               CASE WHEN ccl.tipo = 'competencia_transversal' THEN 1 ELSE 0 END,
+               c.nombre, cc.orden, ca.id
     `, [String(req.auth.dni)]);
     return res.json({ ok: true, data: rows });
   } catch (e) {
@@ -1100,6 +1116,52 @@ app.get('/api/actividad-notas/historial', async (req, res) => {
 });
 
 // Cursos
+app.get('/api/cursos/clasificaciones', async (req, res) => {
+  try {
+    const [rows] = await pool.query(`
+      SELECT cc.curso_id, cc.tipo, c.nombre, c.descripcion
+      FROM curso_clasificacion cc
+      JOIN cursos c ON c.id = cc.curso_id
+      ORDER BY cc.tipo, c.nombre
+    `);
+    return res.json({ ok: true, data: rows });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.put('/api/cursos/:id/clasificacion', async (req, res) => {
+  const courseId = Number(req.params.id || 0);
+  const type = String(req.body?.tipo || '');
+  const allowedTypes = ['area_curricular', 'competencia_transversal'];
+  if (!courseId || !allowedTypes.includes(type)) {
+    return res.status(400).json({ ok: false, error: 'Selecciona un curso y una categoría válida' });
+  }
+  try {
+    const [courses] = await pool.query('SELECT id FROM cursos WHERE id = ?', [courseId]);
+    if (!courses.length) return res.status(404).json({ ok: false, error: 'Curso no existe' });
+    await pool.query(
+      'INSERT INTO curso_clasificacion (curso_id, tipo) VALUES (?, ?) ON DUPLICATE KEY UPDATE tipo = VALUES(tipo)',
+      [courseId, type]
+    );
+    return res.json({ ok: true });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.delete('/api/cursos/:id/clasificacion', async (req, res) => {
+  const courseId = Number(req.params.id || 0);
+  if (!courseId) return res.status(400).json({ ok: false, error: 'Falta id del curso' });
+  try {
+    const [result] = await pool.query('DELETE FROM curso_clasificacion WHERE curso_id = ?', [courseId]);
+    if (!result.affectedRows) return res.status(404).json({ ok: false, error: 'Clasificación no existe' });
+    return res.json({ ok: true });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
 app.get('/api/cursos', async (req, res) => {
   try {
     const [rows] = await pool.query('SELECT id, nombre, descripcion FROM cursos ORDER BY nombre');
@@ -1466,9 +1528,11 @@ app.get('/api/alumnos/inicio', async (req, res) => {
 
     const [courseRows] = await pool.query(`
       SELECT DISTINCT c.id, c.nombre,
+             COALESCE(ccl.tipo, 'area_curricular') AS clasificacion,
              d.dni AS docente_dni, d.nombre AS docente_nombre
       FROM curso_grado cg
       JOIN cursos c ON c.id = cg.curso_id
+      LEFT JOIN curso_clasificacion ccl ON ccl.curso_id = c.id
       LEFT JOIN docente_curso dc ON dc.curso_id = c.id
       LEFT JOIN docente d ON CAST(d.dni AS UNSIGNED) = CAST(dc.dni AS UNSIGNED)
       WHERE cg.grado_id = ? AND (cg.seccion_id IS NULL OR cg.seccion_id = ?)
@@ -1478,7 +1542,12 @@ app.get('/api/alumnos/inicio', async (req, res) => {
     const coursesById = new Map();
     for (const row of courseRows) {
       if (!coursesById.has(row.id)) {
-        coursesById.set(row.id, { id: row.id, nombre: row.nombre, docentes: [] });
+        coursesById.set(row.id, {
+          id: row.id,
+          nombre: row.nombre,
+          clasificacion: row.clasificacion,
+          docentes: []
+        });
       }
       if (row.docente_dni && row.docente_nombre) {
         const course = coursesById.get(row.id);

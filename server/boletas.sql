@@ -63,6 +63,16 @@ CREATE TABLE IF NOT EXISTS `cursos` (
   UNIQUE KEY `uniq_cursos_nombre` (`nombre`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `curso_clasificacion` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `curso_id` INT UNSIGNED NOT NULL,
+  `tipo` VARCHAR(32) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_curso_clasificacion_curso` (`curso_id`),
+  KEY `idx_curso_clasificacion_tipo` (`tipo`),
+  CONSTRAINT `fk_curso_clasificacion_curso` FOREIGN KEY (`curso_id`) REFERENCES `cursos`(`id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `curso_competencia` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `curso_id` INT UNSIGNED NOT NULL,

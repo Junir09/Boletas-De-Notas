@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import '../assets/css/admin/asignargrados.css';
 import { api } from '../api';
 import { XCircle, ArrowUpCircle, ArrowDownCircle, ChevronDown, ChevronUp, Search } from 'lucide-react';
+import { ordenarEstudiantesPorGradoSeccion } from './estudiantesOrden';
 
 function AsignarGrados() {
   const [estudiantes, setEstudiantes] = useState([]);
@@ -215,11 +216,11 @@ function AsignarGrados() {
 
   const tokensBusqueda = buildTokens(busquedaDni);
 
-  const estudiantesFiltrados = estudiantes;
+  const estudiantesFiltrados = ordenarEstudiantesPorGradoSeccion(estudiantes);
 
   const sugerencias = tokensBusqueda.length === 0
     ? []
-    : estudiantes.filter(e => coincideConBusqueda(e, tokensBusqueda)).slice(0, 8);
+    : estudiantesFiltrados.filter(e => coincideConBusqueda(e, tokensBusqueda)).slice(0, 8);
 
   const gradosOrdenados = [...grados].sort((a, b) => parseNumero(a.nombre) - parseNumero(b.nombre));
 

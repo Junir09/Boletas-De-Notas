@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import '../assets/css/admin/lista-estudiantes.css';
 import { api } from '../api';
 import { Trash2, Edit, Save, X, AlertTriangle, Check, Search } from 'lucide-react';
+import { ordenarEstudiantesPorGradoSeccion } from './estudiantesOrden';
 
 function ListaEstudiantes({ onRegister }) {
   const [data, setData] = useState([]);
@@ -77,7 +78,7 @@ function ListaEstudiantes({ onRegister }) {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
   const textoBusqueda = normalizarTexto(busqueda.trim());
-  const filteredData = data.filter(e => {
+  const filteredData = ordenarEstudiantesPorGradoSeccion(data.filter(e => {
     if (filtroGrado && String(e.grado) !== String(filtroGrado)) return false;
     if (filtroSeccion && e.seccion !== filtroSeccion) return false;
     if (textoBusqueda) {
@@ -85,7 +86,7 @@ function ListaEstudiantes({ onRegister }) {
       if (!datosEstudiante.includes(textoBusqueda)) return false;
     }
     return true;
-  });
+  }));
 
   // Eliminar un estudiante
   const handleDelete = (student) => {

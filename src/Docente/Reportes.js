@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import '../assets/css/docente/reportes.css';
 import { api } from '../api';
-import logoDefault from '../assets/images/logo.png';
 import { promedioDeActividades, redondearNota } from './promedios';
 import { Download, Filter, UsersRound, TrendingUp, CircleCheck } from 'lucide-react';
+
+const NOTA_MINIMA_APROBATORIA = 11;
 
 const normalizarTexto = (value) => String(value || '')
   .normalize('NFD')
@@ -48,6 +49,7 @@ export default function Reportes() {
   const [loading, setLoading] = useState(false);
   const [logoUrl, setLogoUrl] = useState('');
   const [nombreInstitucion, setNombreInstitucion] = useState('Institución Educativa');
+  const [nombreDocente, setNombreDocente] = useState('Docente responsable');
   const [anioEscolar, setAnioEscolar] = useState(new Date().getFullYear());
   const [busqueda, setBusqueda] = useState('');
   const [notaMinimaAprobatoria, setNotaMinimaAprobatoria] = useState(null);
@@ -58,16 +60,8 @@ export default function Reportes() {
     const loadLogo = async () => {
       try {
         const cfg = JSON.parse(localStorage.getItem('config') || '{}');
-        setNombreInstitucion(String(cfg.institutionName || 'Institución Educativa').trim());
-        if (cfg.logoDataUrl) {
-          setLogoUrl(cfg.logoDataUrl);
-        } else {
-          const resp = await fetch(logoDefault);
-          const blob = await resp.blob();
-          const reader = new FileReader();
-          reader.onloadend = () => setLogoUrl(reader.result);
-          reader.readAsDataURL(blob);
-        }
+        setNombreInstitucion(String(cfg.institutionName || 'Institución Educativa').trim() || 'Institución Educativa');
+        setLogoUrl(String(cfg.logoDataUrl || ''));
       } catch (error) {
         console.error('No se pudo cargar la identidad institucional del reporte.', error);
       }
@@ -107,6 +101,12 @@ export default function Reportes() {
     try {
       const dni = localStorage.getItem('dni') || '';
       if (!dni) return;
+      const teacherResponse = await fetch(api(`/api/docentes/${dni}`));
+      const teacherResult = await teacherResponse.json();
+      if (!teacherResponse.ok || !teacherResult.ok || !teacherResult.data) {
+        throw new Error(teacherResult.error || 'No se pudo cargar el nombre del docente');
+      }
+      setNombreDocente(String(teacherResult.data.nombre || '').trim() || 'Docente responsable');
       const resp = await fetch(api(`/api/docentes/${dni}/cursos`));
       const json = await resp.json();
       const dataCursos = json.ok && Array.isArray(json.data) ? json.data : [];
@@ -234,11 +234,9 @@ export default function Reportes() {
     const seccion = String(alumno.seccion || seccionSeleccionada?.seccion || '').trim();
     const estado = promedioFinal == null
       ? 'Pendiente'
-      : notaMinimaAprobatoria == null
-        ? 'Sin umbral'
-        : promedioFinal >= notaMinimaAprobatoria
-          ? 'Aprobado'
-          : 'Desaprobado';
+      : promedioFinal >= (notaMinimaAprobatoria ?? NOTA_MINIMA_APROBATORIA)
+        ? 'Aprobado'
+        : 'Desaprobado';
     return {
       dni: alumno.dni,
       nombreCompleto: `${alumno.apellidos || ''} ${alumno.nombres || ''}`.trim(),
@@ -253,7 +251,9 @@ export default function Reportes() {
     ? redondearNota(filasConPromedio.reduce((sum, row) => sum + row.promedioFinal, 0) / filasConPromedio.length)
     : null;
   const aprobados = filasConPromedio.filter((row) => row.estado === 'Aprobado').length;
-  const porcentajeAprobados = filasConPromedio.length && notaMinimaAprobatoria != null
+  const desaprobados = filasConPromedio.filter((row) => row.estado === 'Desaprobado').length;
+  const pendientes = filasReporte.filter((row) => row.promedioFinal == null).length;
+  const porcentajeAprobados = filasConPromedio.length
     ? Math.round((aprobados / filasConPromedio.length) * 100)
     : null;
   const cabecerasReporte = [
@@ -267,55 +267,37 @@ export default function Reportes() {
     'Promedio Final',
     'Estado'
   ];
-  const datosReporte = filasReporte.map((row) => [
+  const datosReportePdf = filasReporte.map((row) => [
     row.dni,
     row.nombreCompleto,
     row.gradoSeccion,
-    ...row.bimestres.map((grade) => (grade == null ? '' : grade)),
-    row.promedioFinal == null ? '' : row.promedioFinal,
+    ...row.bimestres.map((grade) => (grade == null ? '—' : grade)),
+    row.promedioFinal == null ? '—' : row.promedioFinal,
     row.estado
   ]);
+  const gruposReporte = Array.from(filasReporte.reduce((groups, row, index) => {
+    const key = row.gradoSeccion || 'Grado/sección no especificados';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ row, values: datosReportePdf[index] });
+    return groups;
+  }, new Map()).entries()).map(([nombre, rows]) => ({ nombre, rows }));
   const reporteCurso = formatearCurso(cursos.find((course) => Number(course.id) === Number(cursoId))?.nombre);
   const reporteGrado = gradoSeleccionado ? formatearGrado(gradoSeleccionado.grado) : '';
   const reporteSeccion = seccionSeleccionada?.seccion || '';
 
-  const exportCSV = () => {
-    if (filasReporte.length === 0) return;
-    const fecha = new Date();
-    const meta = [
-      ['Reporte', `${reporteCurso}${reporteGrado ? ` - ${reporteGrado}` : ''}${reporteSeccion ? ` ${reporteSeccion}` : ''}`],
-      ['Generado', `${fecha.toLocaleDateString()} ${fecha.toLocaleTimeString()}`],
-      ['Total alumnos', String(filasReporte.length)]
-    ].filter(Boolean);
-    const esc = (val) => {
-      const s = String(val ?? '');
-      if (/[",\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
-      return s;
-    };
-    const bom = '\ufeff';
-    const metaLines = meta.map(m => m.map(esc).join(','));
-    const csv = [
-      bom + metaLines.join('\n'),
-      '',
-      cabecerasReporte.map(esc).join(','),
-      ...datosReporte.map((row) => row.map(esc).join(','))
-    ].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    const fname = `reporte_${reporteCurso || 'curso'}${reporteGrado ? `_${reporteGrado}` : ''}${reporteSeccion ? `_${reporteSeccion}` : ''}.csv`;
-    a.download = fname;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   const exportPDF = async () => {
     if (filasReporte.length === 0) return;
-    const title = `Reporte ${reporteCurso}${reporteGrado ? ` - ${reporteGrado}` : ''}${reporteSeccion ? ` ${reporteSeccion}` : ''}`;
+    const title = `Reporte Consolidado por Curso - ${reporteCurso || 'Curso'}`;
     const fechaGeneracion = new Date();
     const fechaTexto = `${fechaGeneracion.toLocaleDateString('es-PE')} ${fechaGeneracion.toLocaleTimeString('es-PE')}`;
-    const criterioAprobacion = `Criterio de aprobación: promedio final mínimo de ${notaMinimaAprobatoria ?? 11}/20 en escala vigesimal.`;
+    const criterioAprobacion = `Criterio de aprobación: promedio final mínimo de ${notaMinimaAprobatoria ?? NOTA_MINIMA_APROBATORIA}/20 en escala vigesimal.`;
+    const filtroGradoSeccion = `Grado: ${reporteGrado || 'Todos'}   ·   Sección: ${reporteSeccion || 'Todas'}`;
+    const resumen = [
+      ['Aprobados', aprobados],
+      ['Desaprobados', desaprobados],
+      ['Pendientes', pendientes],
+      ['Promedio general', promedioGeneral == null ? '—' : `${promedioGeneral}/20`]
+    ];
     try {
       const { default: jsPDF } = await import('jspdf');
       const autoTable = (await import('jspdf-autotable')).default;
@@ -325,10 +307,10 @@ export default function Reportes() {
 
       const dibujarEncabezado = () => {
         doc.setFillColor(248, 250, 253);
-        doc.rect(0, 0, W, 106, 'F');
+        doc.rect(0, 0, W, 124, 'F');
         doc.setDrawColor(224, 231, 240);
         doc.setLineWidth(0.8);
-        doc.line(40, 105, W - 40, 105);
+        doc.line(40, 123, W - 40, 123);
 
         if (logoUrl) {
           try {
@@ -354,64 +336,142 @@ export default function Reportes() {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(11);
         doc.text(nombreInstitucion || 'Institución Educativa', 112, 34, { maxWidth: W - 170 });
-        doc.setFontSize(20);
-        doc.text(title, 112, 61, { maxWidth: W - 170 });
+        doc.setFontSize(17);
+        doc.text(title, 112, 59, { maxWidth: W - 155 });
         doc.setFont('helvetica', 'normal');
         doc.setTextColor(94, 108, 128);
         doc.setFontSize(9);
-        doc.text(`Año escolar: ${anioEscolar}   ·   Generado: ${fechaTexto}   ·   Total alumnos: ${filasReporte.length}`, 112, 82, {
-          maxWidth: W - 170
+        doc.text(`Año escolar: ${anioEscolar}   ·   ${filtroGradoSeccion}`, 112, 81, { maxWidth: W - 150 });
+        doc.text(`Docente: ${nombreDocente}   ·   Generado: ${fechaTexto}   ·   Alumnos: ${filasReporte.length}`, 112, 99, {
+          maxWidth: W - 150
         });
       };
 
-      autoTable(doc, {
-        head: [cabecerasReporte],
-        body: datosReporte,
-        startY: 120,
-        styles: { fontSize: 8.5, cellPadding: 5, textColor: [71, 85, 105], lineColor: [229, 234, 241] },
-        headStyles: { fillColor: [237, 242, 250], textColor: [55, 72, 101], fontStyle: 'bold' },
-        columnStyles: {
-          3: { halign: 'center' },
-          4: { halign: 'center' },
-          5: { halign: 'center' },
-          6: { halign: 'center' },
-          7: { halign: 'center', fillColor: [237, 243, 255], textColor: [46, 82, 164], fontStyle: 'bold' },
-          8: { halign: 'center' }
-        },
-        margin: { top: 120, left: 40, right: 40, bottom: 54 },
-        willDrawPage: dibujarEncabezado,
-        didParseCell: ({ section, column, cell }) => {
-          if (section === 'head' && column.index === 7) {
-            cell.styles.fillColor = [221, 232, 255];
-            cell.styles.textColor = [46, 82, 164];
-            cell.styles.halign = 'center';
-          }
-          if (section === 'body' && column.index === 8) {
-            cell.styles.halign = 'center';
-            cell.styles.fontStyle = 'bold';
-            cell.styles.fillColor = [255, 255, 255];
-          }
-        },
-        didDrawCell: ({ section, column, cell }) => {
-          if (section !== 'body' || column.index !== 8) return;
-          const status = String(cell.raw || '');
-          const palette = status === 'Aprobado'
-            ? { fill: [234, 247, 239], text: [39, 119, 83] }
-            : status === 'Desaprobado'
-              ? { fill: [255, 240, 241], text: [169, 71, 84] }
-              : { fill: [240, 243, 247], text: [111, 126, 148] };
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(8);
-          const badgeWidth = Math.min(cell.width - 12, doc.getTextWidth(status) + 16);
-          const badgeHeight = Math.min(cell.height - 6, 15);
-          const badgeX = cell.x + (cell.width - badgeWidth) / 2;
-          const badgeY = cell.y + (cell.height - badgeHeight) / 2;
-          doc.setFillColor(...palette.fill);
-          doc.roundedRect(badgeX, badgeY, badgeWidth, badgeHeight, 5, 5, 'F');
-          doc.setTextColor(...palette.text);
-          doc.text(status, cell.x + cell.width / 2, cell.y + cell.height / 2 + 2.5, { align: 'center' });
+      let cursorY = 138;
+      for (const group of gruposReporte) {
+        if (cursorY + 42 > H - 70) {
+          doc.addPage();
+          cursorY = 138;
         }
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10);
+        doc.setTextColor(55, 72, 101);
+        doc.text(`${group.nombre}  ·  ${group.rows.length} ${group.rows.length === 1 ? 'alumno' : 'alumnos'}`, 40, cursorY);
+        autoTable(doc, {
+          head: [cabecerasReporte],
+          body: group.rows.map((item) => item.values),
+          startY: cursorY + 8,
+          styles: { fontSize: 8.5, cellPadding: 5, textColor: [71, 85, 105], lineColor: [229, 234, 241] },
+          headStyles: { fillColor: [237, 242, 250], textColor: [55, 72, 101], fontStyle: 'bold' },
+          columnStyles: {
+            3: { halign: 'center' },
+            4: { halign: 'center' },
+            5: { halign: 'center' },
+            6: { halign: 'center' },
+            7: { halign: 'center', fontStyle: 'bold' },
+            8: { halign: 'center' }
+          },
+          margin: { top: 138, left: 40, right: 40, bottom: 54 },
+          willDrawPage: dibujarEncabezado,
+          didParseCell: ({ section, column, cell }) => {
+            if (section === 'head' && column.index === 7) {
+              cell.styles.fillColor = [221, 232, 255];
+              cell.styles.textColor = [46, 82, 164];
+              cell.styles.halign = 'center';
+            }
+            if (section === 'body' && column.index >= 3 && column.index <= 7) {
+              cell.styles.halign = 'center';
+              const grade = Number(cell.raw);
+              if (Number.isFinite(grade)) {
+                if (grade < NOTA_MINIMA_APROBATORIA) {
+                  cell.styles.fillColor = [255, 240, 241];
+                  cell.styles.textColor = [169, 71, 84];
+                } else if (column.index === 7) {
+                  cell.styles.fillColor = [234, 247, 239];
+                  cell.styles.textColor = [39, 119, 83];
+                } else {
+                  cell.styles.fillColor = [237, 243, 255];
+                  cell.styles.textColor = [46, 82, 164];
+                }
+              } else {
+                cell.styles.textColor = [130, 144, 164];
+              }
+            }
+            if (section === 'body' && column.index === 8) {
+              cell.styles.halign = 'center';
+              cell.styles.fontStyle = 'bold';
+              cell.styles.fillColor = [255, 255, 255];
+            }
+          },
+          didDrawCell: ({ section, column, cell }) => {
+            if (section !== 'body' || column.index !== 8) return;
+            const status = String(cell.raw || '');
+            const palette = status === 'Aprobado'
+              ? { fill: [234, 247, 239], text: [39, 119, 83] }
+              : status === 'Desaprobado'
+                ? { fill: [255, 240, 241], text: [169, 71, 84] }
+                : { fill: [240, 243, 247], text: [111, 126, 148] };
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(8);
+            const badgeWidth = Math.min(cell.width - 12, doc.getTextWidth(status) + 16);
+            const badgeHeight = Math.min(cell.height - 6, 15);
+            const badgeX = cell.x + (cell.width - badgeWidth) / 2;
+            const badgeY = cell.y + (cell.height - badgeHeight) / 2;
+            doc.setFillColor(...palette.fill);
+            doc.roundedRect(badgeX, badgeY, badgeWidth, badgeHeight, 5, 5, 'F');
+            doc.setTextColor(...palette.text);
+            doc.text(status, cell.x + cell.width / 2, cell.y + cell.height / 2 + 2.5, { align: 'center' });
+          }
+        });
+        cursorY = doc.lastAutoTable.finalY + 18;
+      }
+
+      if (cursorY + 118 > H - 48) {
+        doc.addPage();
+        dibujarEncabezado();
+        cursorY = 138;
+      }
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(39, 55, 80);
+      doc.text('Resumen del curso', 40, cursorY + 2);
+      const cardGap = 9;
+      const cardY = cursorY + 12;
+      const cardWidth = (W - 80 - cardGap * 3) / 4;
+      resumen.forEach(([label, value], index) => {
+        const x = 40 + index * (cardWidth + cardGap);
+        const palette = index === 0
+          ? { fill: [234, 247, 239], text: [39, 119, 83] }
+          : index === 1
+            ? { fill: [255, 240, 241], text: [169, 71, 84] }
+            : index === 2
+              ? { fill: [240, 243, 247], text: [111, 126, 148] }
+              : { fill: [237, 243, 255], text: [46, 82, 164] };
+        doc.setFillColor(...palette.fill);
+        doc.roundedRect(x, cardY, cardWidth, 42, 5, 5, 'F');
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(94, 108, 128);
+        doc.text(String(label), x + 10, cardY + 15);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(13);
+        doc.setTextColor(...palette.text);
+        doc.text(String(value), x + 10, cardY + 33);
       });
+      const signatureY = cardY + 78;
+      const signatureWidth = 210;
+      const signatureX = W - 40 - signatureWidth;
+      doc.setDrawColor(111, 126, 148);
+      doc.setLineWidth(0.7);
+      doc.line(signatureX, signatureY, signatureX + signatureWidth, signatureY);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(55, 72, 101);
+      doc.text(nombreDocente, signatureX + signatureWidth / 2, signatureY + 14, { align: 'center', maxWidth: signatureWidth });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(115, 126, 143);
+      doc.text('Firma del docente', signatureX + signatureWidth / 2, signatureY + 27, { align: 'center' });
 
       const pageCount = doc.internal.getNumberOfPages();
       for (let page = 1; page <= pageCount; page += 1) {
@@ -424,7 +484,7 @@ export default function Reportes() {
         doc.text(`Página ${page} de ${pageCount}`, W - 40, H - 17, { align: 'right' });
       }
 
-      const fname = `reporte_${reporteCurso || 'curso'}${reporteGrado ? `_${reporteGrado}` : ''}${reporteSeccion ? `_${reporteSeccion}` : ''}.pdf`;
+      const fname = `reporte_consolidado_${reporteCurso || 'curso'}${reporteGrado ? `_${reporteGrado}` : ''}${reporteSeccion ? `_${reporteSeccion}` : ''}.pdf`;
       doc.save(fname);
     } catch (e) {
       console.error('No se pudo generar el PDF; se abrirá la vista de impresión.', e);
@@ -438,33 +498,43 @@ export default function Reportes() {
         .report-institution{margin:0 0 4px;color:#273750;font-size:12px;font-weight:700;}
         .report-title{margin:0 0 7px;color:#1e2d45;font-size:20px;line-height:1.2;}
         .report-meta{display:flex;flex-wrap:wrap;gap:6px 18px;color:#64748b;font-size:9px;}
+        .report-group{margin:15px 0 0;break-inside:avoid;}
+        .report-group h2{margin:0 0 5px;color:#374865;font-size:11px;}
         table{width:100%;border-collapse:collapse;table-layout:fixed;}
         th,td{border:1px solid #dfe6ef;padding:6px 7px;font-size:9px;text-align:left;overflow-wrap:anywhere;}
         thead{display:table-header-group;}
         thead th{color:#374865;background:#edf2fa;font-weight:700;}
         td.numeric,th.numeric{text-align:center;}
-        td.final-grade,th.final-grade{color:#2e52a4;background:#edf3ff;font-weight:700;}
+        td.grade-failed{color:#a94754;background:#fff0f1;font-weight:700;}
+        td.grade-approved{color:#2e52a4;background:#edf3ff;font-weight:700;}
+        td.final-grade-approved{color:#277753;background:#eaf7ef;font-weight:700;}
+        td.final-grade-failed{color:#a94754;background:#fff0f1;font-weight:700;}
         .status-badge{display:inline-block;min-width:72px;padding:3px 8px;border-radius:999px;text-align:center;font-weight:700;}
         .status-approved{color:#277753;background:#eaf7ef;}
         .status-failed{color:#a94754;background:#fff0f1;}
         .status-pending{color:#6f7e94;background:#f0f3f7;}
         .criteria{margin:12px 0 0;color:#64748b;font-size:9px;}
+        .report-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin:18px 0 12px;break-inside:avoid;}
+        .summary-card{padding:9px 11px;border-radius:6px;background:#f0f3f7;}
+        .summary-card strong{display:block;margin-top:3px;font-size:14px;}
+        .summary-approved{color:#277753;background:#eaf7ef;}
+        .summary-failed{color:#a94754;background:#fff0f1;}
+        .summary-pending{color:#6f7e94;background:#f0f3f7;}
+        .summary-average{color:#2e52a4;background:#edf3ff;}
+        .signature{width:210px;margin:45px 0 0 auto;text-align:center;break-inside:avoid;}
+        .signature-line{padding-top:6px;border-top:1px solid #718096;}
         .report-footer{position:fixed;right:0;bottom:-13mm;left:0;display:flex;justify-content:space-between;border-top:1px solid #e8edf3;padding-top:5px;color:#94a3b8;font-size:8px;}
         @media print{tr{break-inside:avoid;}.report-header{break-after:avoid;}}
       `;
-      const printRows = filasReporte.map((row) => {
-        const values = [
-          row.dni,
-          row.nombreCompleto,
-          row.gradoSeccion,
-          ...row.bimestres.map((grade) => (grade == null ? '' : grade)),
-          row.promedioFinal == null ? '' : row.promedioFinal,
-          row.estado
-        ];
-        return `<tr>${values.map((value, index) => {
+      const gruposHtml = gruposReporte.map((group) => {
+        const rowsHtml = group.rows.map(({ row, values }) => `<tr>${values.map((value, index) => {
           const classes = [];
           if (index >= 3 && index <= 7) classes.push('numeric');
-          if (index === 7) classes.push('final-grade');
+          if (index >= 3 && index <= 7 && typeof value === 'number') {
+            classes.push(value < NOTA_MINIMA_APROBATORIA
+              ? (index === 7 ? 'final-grade-failed' : 'grade-failed')
+              : (index === 7 ? 'final-grade-approved' : 'grade-approved'));
+          }
           let content = escaparHtml(value);
           if (index === 8) {
             const statusClass = row.estado === 'Aprobado'
@@ -475,23 +545,30 @@ export default function Reportes() {
             content = `<span class="status-badge ${statusClass}">${content}</span>`;
           }
           return `<td class="${classes.join(' ')}">${content}</td>`;
-        }).join('')}</tr>`;
-      }).join('');
-      const logoHtml = logoUrl
-        ? `<img class="report-logo" src="${escaparHtml(logoUrl)}" alt="">`
-        : '';
-      const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escaparHtml(title)}</title><style>${style}</style></head><body>
-        <header class="report-header">${logoHtml}<div class="report-brand">
-          <p class="report-institution">${escaparHtml(nombreInstitucion || 'Institución Educativa')}</p>
-          <h1 class="report-title">${escaparHtml(title)}</h1>
-          <div class="report-meta"><span>Año escolar: ${escaparHtml(anioEscolar)}</span><span>Generado: ${escaparHtml(fechaTexto)}</span><span>Total alumnos: ${filasReporte.length}</span></div>
-        </div></header>
-        <table><thead><tr>${cabecerasReporte.map((column, index) => {
+        }).join('')}</tr>`).join('');
+        return `<section class="report-group"><h2>${escaparHtml(group.nombre)}</h2><table><thead><tr>${cabecerasReporte.map((column, index) => {
           const classes = [];
           if (index >= 3 && index <= 7) classes.push('numeric');
           if (index === 7) classes.push('final-grade');
           return `<th class="${classes.join(' ')}">${escaparHtml(column)}</th>`;
-        }).join('')}</tr></thead><tbody>${printRows}</tbody></table>
+        }).join('')}</tr></thead><tbody>${rowsHtml}</tbody></table></section>`;
+      }).join('');
+      const logoHtml = logoUrl
+        ? `<img class="report-logo" src="${escaparHtml(logoUrl)}" alt="">`
+        : '';
+      const summaryHtml = resumen.map(([label, value], index) => {
+        const className = ['summary-approved', 'summary-failed', 'summary-pending', 'summary-average'][index];
+        return `<div class="summary-card ${className}">${escaparHtml(label)}<strong>${escaparHtml(value)}</strong></div>`;
+      }).join('');
+      const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escaparHtml(title)}</title><style>${style}</style></head><body>
+        <header class="report-header">${logoHtml}<div class="report-brand">
+          <p class="report-institution">${escaparHtml(nombreInstitucion || 'Institución Educativa')}</p>
+          <h1 class="report-title">${escaparHtml(title)}</h1>
+          <div class="report-meta"><span>Año escolar: ${escaparHtml(anioEscolar)}</span><span>${escaparHtml(filtroGradoSeccion)}</span><span>Docente: ${escaparHtml(nombreDocente)}</span><span>Generado: ${escaparHtml(fechaTexto)}</span><span>Total alumnos: ${filasReporte.length}</span></div>
+        </div></header>
+        ${gruposHtml}
+        <section class="report-summary"><h2 style="grid-column:1/-1;margin:0">Resumen del curso</h2>${summaryHtml}</section>
+        <div class="signature"><div class="signature-line"><strong>${escaparHtml(nombreDocente)}</strong><br>Firma del docente</div></div>
         <p class="criteria">${escaparHtml(criterioAprobacion)}</p>
         <footer class="report-footer"><span>Sistema de Boletas de Notas · Reporte institucional</span><span>${escaparHtml(fechaTexto)}</span></footer>
         </body></html>`;
@@ -612,15 +689,6 @@ export default function Reportes() {
             <span>{loading ? 'Cargando...' : 'Filtrar / Cargar'}</span>
           </button>
           <div className="reportes-export-actions">
-            <button
-              type="button"
-              className="reportes-button reportes-button-outline"
-              onClick={exportCSV}
-              disabled={filasReporte.length === 0 || loading}
-            >
-              <span>Exportar CSV</span>
-              <Download size={16} aria-hidden="true" />
-            </button>
             <button
               type="button"
               className="reportes-button reportes-button-outline"

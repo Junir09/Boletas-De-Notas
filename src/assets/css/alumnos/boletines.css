@@ -358,6 +358,48 @@
   background: #f5f8ff;
 }
 
+.boletas-archive-downloads {
+  display: flex;
+  align-items: flex-end;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.boletas-archive-courses {
+  position: relative;
+  color: #4662a1;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.boletas-archive-courses summary {
+  cursor: pointer;
+}
+
+.boletas-archive-courses > div {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 6px);
+  right: 0;
+  display: flex;
+  min-width: 190px;
+  max-height: 220px;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  overflow-y: auto;
+  border: 1px solid #dfe6f2;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(20, 38, 70, 0.12);
+}
+
+.boletas-archive-courses .boletas-download-row {
+  width: 100%;
+  justify-content: flex-start;
+}
+
 .boletas-empty-state {
   padding: 38px 18px !important;
   color: #8793a7 !important;

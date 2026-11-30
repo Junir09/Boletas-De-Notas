@@ -37,6 +37,13 @@ function ConfiguracionSistema() {
   const [directorName, setDirectorName] = useState('');
   const [status, setStatus] = useState('');
   const [dateDrafts, setDateDrafts] = useState({});
+  const [periodStatusModal, setPeriodStatusModal] = useState(null);
+  const [periodStatusLoading, setPeriodStatusLoading] = useState(false);
+  const [closeConfirmation, setCloseConfirmation] = useState(null);
+  const [closeConfirmationLoading, setCloseConfirmationLoading] = useState(false);
+  const [yearCreateModal, setYearCreateModal] = useState(null);
+  const [yearCreateLoading, setYearCreateLoading] = useState(false);
+  const [deletingEntity, setDeletingEntity] = useState(false);
   const [schoolYears, setSchoolYears] = useState([]);
   const [selectedYearId, setSelectedYearId] = useState(null);
   const currentYear = new Date().getFullYear();
@@ -112,7 +119,7 @@ function ConfiguracionSistema() {
       const result = await response.json();
       if (!response.ok || !result.ok || !Array.isArray(result.data)) {
         setStatus(result.error || 'No se pudieron cargar los años escolares');
-        return [];
+        return null;
       }
       setSchoolYears(result.data);
       setSelectedYearId((current) => (
@@ -123,11 +130,12 @@ function ConfiguracionSistema() {
       return result.data;
     } catch (error) {
       setStatus(error.message || 'No se pudieron cargar los años escolares');
-      return [];
+      return null;
     }
   };
 
   const selectedYear = schoolYears.find((year) => Number(year.id) === Number(selectedYearId));
+  const activeSchoolYear = schoolYears.find((year) => Boolean(year.activo));
   const newYearDatesValid = newYearForm.bimestres.length === 4
     && dateDrafts.newYearStart === undefined
     && dateDrafts.newYearEnd === undefined;
@@ -236,19 +244,26 @@ function ConfiguracionSistema() {
         setStatus(result.error || 'No se pudo guardar el año escolar');
         return;
       }
-      await cargarAniosEscolares();
+      if (!(await cargarAniosEscolares())) return;
       setStatus('Año escolar actualizado');
     } catch (error) {
       setStatus(error.message || 'No se pudo guardar el año escolar');
     }
   };
 
-  const crearAnioEscolar = async (event) => {
+  const solicitarCrearAnioEscolar = (event) => {
     event.preventDefault();
     if (!newYearDatesValid) {
       setStatus('Ingresa fechas válidas en formato DD/MM/YYYY para generar los cuatro bimestres');
       return;
     }
+    setYearCreateModal({ error: '' });
+  };
+
+  const crearAnioEscolar = async () => {
+    if (yearCreateLoading || !newYearDatesValid) return;
+    setYearCreateLoading(true);
+    setYearCreateModal((current) => current ? { ...current, error: '' } : current);
     try {
       const response = await fetch(api('/api/periodos-escolares'), {
         method: 'POST',
@@ -261,14 +276,21 @@ function ConfiguracionSistema() {
       });
       const result = await response.json();
       if (!response.ok || !result.ok) {
-        setStatus(result.error || 'No se pudo registrar el año escolar');
+        throw new Error(result.error || 'No se pudo registrar el año escolar');
+      }
+      if (!(await cargarAniosEscolares())) {
+        setYearCreateModal(null);
         return;
       }
-      await cargarAniosEscolares();
       setSelectedYearId(result.id);
       setStatus('Año escolar registrado y activado');
+      setYearCreateModal(null);
     } catch (error) {
-      setStatus(error.message || 'No se pudo registrar el año escolar');
+      setYearCreateModal((current) => current
+        ? { ...current, error: error.message || 'No se pudo registrar el año escolar' }
+        : current);
+    } finally {
+      setYearCreateLoading(false);
     }
   };
 
@@ -280,7 +302,11 @@ function ConfiguracionSistema() {
         setStatus(result.error || 'No se pudo activar el año escolar');
         return;
       }
-      await cargarAniosEscolares();
+      setSchoolYears((years) => years.map((year) => ({
+        ...year,
+        activo: Number(year.id) === Number(id)
+      })));
+      if (!(await cargarAniosEscolares())) return;
       setStatus('Año escolar activado');
     } catch (error) {
       setStatus(error.message || 'No se pudo activar el año escolar');
@@ -288,7 +314,8 @@ function ConfiguracionSistema() {
   };
 
   const cambiarEstadoBimestre = async (period, active) => {
-    if (!active && !window.confirm(`¿Desactivar el bimestre ${period.numero}? Dejará de estar activo.`)) return;
+    setPeriodStatusLoading(true);
+    setPeriodStatusModal((current) => current ? { ...current, error: '' } : current);
     try {
       const response = await fetch(api(`/api/periodos-escolares/${selectedYear.id}/bimestres/${period.numero}`), {
         method: 'PUT',
@@ -297,44 +324,101 @@ function ConfiguracionSistema() {
       });
       const result = await response.json();
       if (!response.ok || !result.ok) {
-        setStatus(result.error || 'No se pudo actualizar el bimestre');
+        setPeriodStatusModal((current) => current
+          ? { ...current, error: result.error || 'No se pudo actualizar el bimestre' }
+          : current);
         return;
       }
-      await cargarAniosEscolares();
+      setSchoolYears((years) => years.map((year) => (
+        Number(year.id) === Number(selectedYear.id)
+          ? {
+            ...year,
+            bimestres: year.bimestres.map((item) => Number(item.numero) === Number(period.numero)
+              ? { ...item, activo: active }
+              : item)
+          }
+          : year
+      )));
+      setStatus(`Bimestre ${period.numero} ${active ? 'activado' : 'desactivado'}`);
+      if (!(await cargarAniosEscolares())) {
+        setPeriodStatusModal((current) => current
+          ? { ...current, error: 'El cambio se guardó, pero no se pudo actualizar la información del bimestre.' }
+          : current);
+        return;
+      }
+      setPeriodStatusModal(null);
     } catch (error) {
-      setStatus(error.message || 'No se pudo actualizar el bimestre');
+      setPeriodStatusModal((current) => current
+        ? { ...current, error: error.message || 'No se pudo actualizar el bimestre' }
+        : current);
+    } finally {
+      setPeriodStatusLoading(false);
     }
   };
 
-  const cerrarBimestre = async (period) => {
-    if (!window.confirm(`El cierre del ${period.numero}.° bimestre es permanente. ¿Deseas continuar?`)) return;
-    try {
-      const response = await fetch(api(`/api/periodos-escolares/${selectedYear.id}/bimestres/${period.numero}/cerrar`), { method: 'POST' });
-      const result = await response.json();
-      if (!response.ok || !result.ok) {
-        setStatus(result.error || 'No se pudo cerrar el bimestre');
-        return;
-      }
-      await cargarAniosEscolares();
-      setStatus(`Bimestre ${period.numero} cerrado permanentemente`);
-    } catch (error) {
-      setStatus(error.message || 'No se pudo cerrar el bimestre');
-    }
+  const solicitarCierreBimestre = (period) => {
+    setCloseConfirmation({
+      type: 'bimestre',
+      period,
+      yearId: selectedYear.id,
+      anio: selectedYear.anio,
+      error: ''
+    });
   };
 
-  const cerrarAnioEscolar = async () => {
-    if (!selectedYear || !window.confirm('El cierre del año escolar es permanente. ¿Deseas continuar?')) return;
+  const solicitarCierreAnio = () => {
+    if (!selectedYear) return;
+    setCloseConfirmation({
+      type: 'anio',
+      yearId: selectedYear.id,
+      anio: selectedYear.anio,
+      error: ''
+    });
+  };
+
+  const confirmarCierre = async () => {
+    if (!closeConfirmation || closeConfirmationLoading) return;
+    setCloseConfirmationLoading(true);
+    setCloseConfirmation((current) => current ? { ...current, error: '' } : current);
     try {
-      const response = await fetch(api(`/api/periodos-escolares/${selectedYear.id}/cerrar`), { method: 'POST' });
+      const { type, period, yearId, anio } = closeConfirmation;
+      const endpoint = type === 'bimestre'
+        ? `/api/periodos-escolares/${yearId}/bimestres/${period.numero}/cerrar`
+        : `/api/periodos-escolares/${yearId}/cerrar`;
+      const response = await fetch(api(endpoint), { method: 'POST' });
       const result = await response.json();
       if (!response.ok || !result.ok) {
-        setStatus(result.error || 'No se pudo cerrar el año escolar');
+        throw new Error(result.error || (type === 'bimestre'
+          ? 'No se pudo cerrar el bimestre'
+          : 'No se pudo cerrar el año escolar'));
+      }
+      setSchoolYears((years) => years.map((year) => {
+        if (Number(year.id) !== Number(yearId)) return year;
+        if (type === 'anio') return { ...year, cerrado: true, activo: false };
+        return {
+          ...year,
+          bimestres: year.bimestres.map((item) => Number(item.numero) === Number(period.numero)
+            ? { ...item, cerrado: true, activo: false }
+            : item)
+        };
+      }));
+      if (!(await cargarAniosEscolares())) {
+        setCloseConfirmation(null);
+        setStatus(type === 'bimestre'
+          ? `El bimestre ${period.numero} se cerró, pero no se pudo actualizar su estado.`
+          : 'El año escolar se cerró, pero no se pudo actualizar su estado.');
         return;
       }
-      await cargarAniosEscolares();
-      setStatus('Año escolar cerrado permanentemente');
+      setCloseConfirmation(null);
+      setStatus(type === 'bimestre'
+        ? `Bimestre ${period.numero} del ${anio} cerrado permanentemente`
+        : `Año escolar cerrado permanentemente. ${result.promoted || 0} promovidos, ${result.repeated || 0} no aprobados y ${result.graduated || 0} graduados.`);
     } catch (error) {
-      setStatus(error.message || 'No se pudo cerrar el año escolar');
+      setCloseConfirmation((current) => current
+        ? { ...current, error: error.message || 'No se pudo completar el cierre' }
+        : current);
+    } finally {
+      setCloseConfirmationLoading(false);
     }
   };
 
@@ -342,16 +426,30 @@ function ConfiguracionSistema() {
     try {
       const resp = await fetch(api('/api/grados'));
       const json = await resp.json();
-      setGrados(json.ok && Array.isArray(json.data) ? json.data : []);
-    } catch (_) {}
+      if (!resp.ok || !json.ok || !Array.isArray(json.data)) {
+        throw new Error(json.error || 'No se pudieron cargar los grados');
+      }
+      setGrados(json.data);
+      return true;
+    } catch (error) {
+      setStatus(error.message || 'No se pudieron cargar los grados');
+      return false;
+    }
   };
 
   const cargarSecciones = async () => {
     try {
       const resp = await fetch(api('/api/secciones'));
       const json = await resp.json();
-      setSecciones(json.ok && Array.isArray(json.data) ? json.data : []);
-    } catch (_) {}
+      if (!resp.ok || !json.ok || !Array.isArray(json.data)) {
+        throw new Error(json.error || 'No se pudieron cargar las secciones');
+      }
+      setSecciones(json.data);
+      return true;
+    } catch (error) {
+      setStatus(error.message || 'No se pudieron cargar las secciones');
+      return false;
+    }
   };
 
   // === CROPPER LOGIC ===
@@ -480,7 +578,7 @@ function ConfiguracionSistema() {
       const json = await resp.json();
       if (!resp.ok || !json.ok) { setStatus(json.error || 'Error al crear grado'); return; }
       setNuevoGradoNombre('');
-      await cargarGrados();
+      if (!(await cargarGrados())) return;
       setStatus('Grado creado');
       setTimeout(() => setStatus(''), 1500);
     } catch (_) { setStatus('No se pudo crear grado'); }
@@ -508,8 +606,8 @@ function ConfiguracionSistema() {
       });
       const json = await resp.json();
       if (!resp.ok || !json.ok) { setStatus(json.error || 'Error al actualizar'); return; }
+      if (!(await cargarGrados())) return;
       cancelarEdicionGrado();
-      await cargarGrados();
       setStatus('Grado actualizado');
       setTimeout(() => setStatus(''), 1500);
     } catch (_) { setStatus('No se pudo actualizar'); }
@@ -525,6 +623,7 @@ function ConfiguracionSistema() {
 
   const confirmarEliminacion = async () => {
     const { subType, id } = modalConfig;
+    setDeletingEntity(true);
     try {
         let endpoint = '';
         if (subType === 'grado') endpoint = `/api/grados/${id}`;
@@ -539,13 +638,25 @@ function ConfiguracionSistema() {
             return; 
         }
 
-        if (subType === 'grado') await cargarGrados();
-        else await cargarSecciones();
+        if (subType === 'grado') {
+          setGrados((current) => current.filter((grade) => Number(grade.id) !== Number(id)));
+        } else {
+          setSecciones((current) => current.filter((section) => Number(section.id) !== Number(id)));
+        }
+        const refreshed = subType === 'grado'
+          ? await cargarGrados()
+          : await cargarSecciones();
+        if (!refreshed) {
+          setModalConfig({ type: null });
+          return;
+        }
 
         setModalConfig({ type: 'delete-success' });
-    } catch (_) {
-        setStatus('No se pudo eliminar');
+    } catch (error) {
+        setStatus(error.message || 'No se pudo eliminar');
         setModalConfig({ type: null });
+    } finally {
+      setDeletingEntity(false);
     }
   };
 
@@ -562,7 +673,7 @@ function ConfiguracionSistema() {
       const json = await resp.json();
       if (!resp.ok || !json.ok) { setStatus(json.error || 'Error al crear sección'); return; }
       setNuevaSeccion('');
-      await cargarSecciones();
+      if (!(await cargarSecciones())) return;
       setStatus('Sección creada');
       setTimeout(() => setStatus(''), 1500);
     } catch (_) { setStatus('No se pudo crear sección'); }
@@ -590,8 +701,8 @@ function ConfiguracionSistema() {
       });
       const json = await resp.json();
       if (!resp.ok || !json.ok) { setStatus(json.error || 'Error al actualizar'); return; }
+      if (!(await cargarSecciones())) return;
       cancelarEdicionSeccion();
-      await cargarSecciones();
       setStatus('Sección actualizada');
       setTimeout(() => setStatus(''), 1500);
     } catch (_) { setStatus('No se pudo actualizar'); }
@@ -644,7 +755,7 @@ function ConfiguracionSistema() {
       <section className="school-year-section">
         <h2>Configuración del año escolar</h2>
         <p>Registra el año, el rango de fechas y el promedio mínimo aprobatorio. Los cuatro bimestres se distribuyen automáticamente.</p>
-        <form className="school-year-create" onSubmit={crearAnioEscolar}>
+        <form className="school-year-create" onSubmit={solicitarCrearAnioEscolar}>
           <div className="field-row">
             <div className="field">
               <label htmlFor="school-year">Año</label>
@@ -790,7 +901,11 @@ function ConfiguracionSistema() {
                       type="button"
                       className="school-period-close"
                       disabled={Boolean(period.cerrado) || Boolean(selectedYear.cerrado)}
-                      onClick={() => cambiarEstadoBimestre(period, !Boolean(period.activo))}
+                      onClick={() => setPeriodStatusModal({
+                        period,
+                        active: !Boolean(period.activo),
+                        error: ''
+                      })}
                     >
                       {period.activo ? 'Desactivar' : 'Activar'}
                     </button>
@@ -798,7 +913,7 @@ function ConfiguracionSistema() {
                       type="button"
                       className="school-period-close"
                       disabled={Boolean(period.cerrado) || Boolean(selectedYear.cerrado)}
-                      onClick={() => cerrarBimestre(period)}
+                      onClick={() => solicitarCierreBimestre(period)}
                     >
                       Cerrar bimestre
                     </button>
@@ -815,7 +930,7 @@ function ConfiguracionSistema() {
                 Guardar fechas y promedio
               </button>
               {selectedYear.bimestres.length === 4 && selectedYear.bimestres.every((period) => Boolean(period.cerrado)) && !selectedYear.cerrado && (
-                <button type="button" className="school-year-close" onClick={cerrarAnioEscolar}>Cerrar año</button>
+                <button type="button" className="school-year-close" onClick={solicitarCierreAnio}>Cerrar año</button>
               )}
             </div>
           </div>
@@ -925,6 +1040,149 @@ function ConfiguracionSistema() {
       {status && <div className="status-msg">{status}</div>}
 
       {/* MODAL OVERLAYS */}
+      {yearCreateModal && (
+        <div className="configuracion-modal-overlay">
+          <div
+            className="configuracion-modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-school-year-modal-title"
+          >
+            <div className="configuracion-modal-icon warning">
+              <AlertTriangle size={40} />
+            </div>
+            <h3 id="create-school-year-modal-title">Registrar y activar año</h3>
+            <p>
+              Se registrará el año {newYearForm.anio} y sus cuatro bimestres quedarán activos.
+            </p>
+            {activeSchoolYear && (
+              <p>
+                El año {activeSchoolYear.anio} quedará desactivado, pero no cerrado. Mientras esté desactivado no podrás registrar notas en él.
+              </p>
+            )}
+            {yearCreateModal.error && (
+              <p className="configuracion-period-status-error" role="alert">
+                {yearCreateModal.error}
+              </p>
+            )}
+            <div className="configuracion-modal-actions">
+              <button
+                type="button"
+                onClick={() => setYearCreateModal(null)}
+                className="configuracion-btn-secondary"
+                disabled={yearCreateLoading}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={crearAnioEscolar}
+                className="configuracion-btn-primary"
+                disabled={yearCreateLoading}
+              >
+                {yearCreateLoading ? 'Registrando…' : 'Registrar y activar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {periodStatusModal && (
+        <div className="configuracion-modal-overlay">
+          <div
+            className="configuracion-modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="period-status-modal-title"
+          >
+            <div className="configuracion-modal-icon warning">
+              <AlertTriangle size={40} />
+            </div>
+            <h3 id="period-status-modal-title">
+              {periodStatusModal.active ? 'Activar bimestre' : 'Desactivar bimestre'}
+            </h3>
+            <p>
+              {periodStatusModal.active
+                ? `¿Deseas activar el bimestre ${periodStatusModal.period.numero}?`
+                : `¿Desactivar el bimestre ${periodStatusModal.period.numero}? Dejará de estar activo.`}
+            </p>
+            {periodStatusModal.error && (
+              <p className="configuracion-period-status-error" role="alert">
+                {periodStatusModal.error}
+              </p>
+            )}
+            <div className="configuracion-modal-actions">
+              <button
+                type="button"
+                onClick={() => setPeriodStatusModal(null)}
+                className="configuracion-btn-secondary"
+                disabled={periodStatusLoading}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => cambiarEstadoBimestre(periodStatusModal.period, periodStatusModal.active)}
+                className={periodStatusModal.active ? 'configuracion-btn-primary' : 'configuracion-btn-danger'}
+                disabled={periodStatusLoading}
+              >
+                {periodStatusLoading
+                  ? 'Actualizando…'
+                  : periodStatusModal.active ? 'Activar' : 'Desactivar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {closeConfirmation && (
+        <div className="configuracion-modal-overlay">
+          <div
+            className="configuracion-modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="close-period-modal-title"
+          >
+            <div className="configuracion-modal-icon warning">
+              <AlertTriangle size={40} />
+            </div>
+            <h3 id="close-period-modal-title">
+              {closeConfirmation.type === 'bimestre' ? 'Cerrar bimestre' : 'Cerrar año escolar'}
+            </h3>
+            <p>
+              {closeConfirmation.type === 'bimestre'
+                ? `Cerrar el bimestre ${closeConfirmation.period.numero} del ${closeConfirmation.anio} es permanente. No podrás registrar ni modificar sus notas después. ¿Deseas continuar?`
+                : `El cierre del año ${closeConfirmation.anio} es permanente. Se evaluará la promoción de los alumnos y no podrás modificar sus notas después. ¿Deseas continuar?`}
+            </p>
+            {closeConfirmation.error && (
+              <p className="configuracion-period-status-error" role="alert">
+                {closeConfirmation.error}
+              </p>
+            )}
+            <div className="configuracion-modal-actions">
+              <button
+                type="button"
+                onClick={() => setCloseConfirmation(null)}
+                className="configuracion-btn-secondary"
+                disabled={closeConfirmationLoading}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={confirmarCierre}
+                className="configuracion-btn-danger"
+                disabled={closeConfirmationLoading}
+              >
+                {closeConfirmationLoading
+                  ? 'Cerrando…'
+                  : closeConfirmation.type === 'bimestre' ? 'Cerrar bimestre' : 'Cerrar año'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {modalConfig.type === 'save-success' && (
         <div className="configuracion-modal-overlay">
           <div className="configuracion-modal-card">
@@ -953,11 +1211,11 @@ function ConfiguracionSistema() {
               ¿Seguro que deseas eliminar este {modalConfig.subType === 'grado' ? 'grado' : 'sección'}?
             </p>
             <div className="configuracion-modal-actions">
-              <button onClick={() => setModalConfig({ type: null })} className="configuracion-btn-secondary">
+              <button onClick={() => setModalConfig({ type: null })} className="configuracion-btn-secondary" disabled={deletingEntity}>
                 Cancelar
               </button>
-              <button onClick={confirmarEliminacion} className="configuracion-btn-danger">
-                Eliminar
+              <button onClick={confirmarEliminacion} className="configuracion-btn-danger" disabled={deletingEntity}>
+                {deletingEntity ? 'Eliminando…' : 'Eliminar'}
               </button>
             </div>
           </div>

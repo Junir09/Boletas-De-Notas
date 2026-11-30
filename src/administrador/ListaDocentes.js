@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import '../assets/css/admin/lista-docentes.css';
 import { api } from '../api';
 import { Edit, Trash2, XCircle, MoreVertical, UserPlus, AlertTriangle, Check, Info, Search, KeyRound } from 'lucide-react';
@@ -9,6 +9,8 @@ function ListaDocentes({ onRegister }) {
   const [error, setError] = useState('');
   const [busqueda, setBusqueda] = useState('');
   const [modal, setModal] = useState({ visible: false, dni: '', cursos: [], selectedIds: [], error: '' });
+  const [assignmentSaving, setAssignmentSaving] = useState(false);
+  const [confirmActionLoading, setConfirmActionLoading] = useState(false);
   const [passwordModal, setPasswordModal] = useState({
     open: false,
     dni: '',
@@ -33,25 +35,30 @@ function ListaDocentes({ onRegister }) {
   const [editData, setEditData] = useState({ nombre: '', descripcion: '' });
   const [menuAbierto, setMenuAbierto] = useState(null);
 
+  const cargarDocentes = useCallback(async () => {
+    const resp = await fetch(api('/api/docentes'));
+    const json = await resp.json();
+    if (!resp.ok || !json.ok || !Array.isArray(json.data)) {
+      throw new Error(json.error || 'Error al cargar docentes');
+    }
+    setData(json.data);
+    setError('');
+  }, []);
+
   useEffect(() => {
     const fetchData = async () => {
       try {
         setLoading(true);
         setError('');
-        const resp = await fetch(api('/api/docentes'));
-        const json = await resp.json();
-        if (!resp.ok || !json.ok) {
-          throw new Error(json.error || 'Error al cargar docentes');
-        }
-        setData(Array.isArray(json.data) ? json.data : []);
+        await cargarDocentes();
       } catch (e) {
-        setError(e.message);
+        setError(e.message || 'Error al cargar docentes');
       } finally {
         setLoading(false);
       }
     };
     fetchData();
-  }, []);
+  }, [cargarDocentes]);
 
   const toggleMenu = (dni) => {
     setMenuAbierto(menuAbierto === dni ? null : dni);
@@ -66,8 +73,10 @@ function ListaDocentes({ onRegister }) {
       setModal({ visible: true, dni, cursos: [], selectedIds: [], error: '' });
       const resp = await fetch(api('/api/cursos/disponibles'));
       const json = await resp.json();
-      if (!resp.ok || !json.ok) throw new Error(json.error || 'Error al cargar cursos disponibles');
-      const list = Array.isArray(json.data) ? json.data : [];
+      if (!resp.ok || !json.ok || !Array.isArray(json.data)) {
+        throw new Error(json.error || 'Error al cargar cursos disponibles');
+      }
+      const list = json.data;
       setModal({ visible: true, dni, cursos: list, selectedIds: [], error: '' });
     } catch (e) {
       setModal({ visible: true, dni, cursos: [], selectedIds: [], error: e.message });
@@ -80,6 +89,7 @@ function ListaDocentes({ onRegister }) {
     const dni = modal.dni;
     const id = Number(cid || 0);
     if (!dni || !id) return;
+    setAssignmentSaving(true);
     try {
       const resp = await fetch(api('/api/asignaciones'), {
         method: 'POST',
@@ -88,18 +98,30 @@ function ListaDocentes({ onRegister }) {
       });
       const json = await resp.json();
       if (!resp.ok || !json.ok) throw new Error(json.error || 'Error al asignar');
-      // refrescar lista de disponibles dentro del modal
+      const course = modal.cursos.find((item) => Number(item.id) === id);
+      if (course) {
+        setAsignadosByDni((current) => ({
+          ...current,
+          [dni]: [
+            ...(current[dni] || []).filter((item) => Number(item.id) !== id),
+            course
+          ]
+        }));
+      }
+      await cargarDocentes();
+      await cargarAsignados(dni);
       const r2 = await fetch(api('/api/cursos/disponibles'));
       const j2 = await r2.json();
-      const list = (r2.ok && j2.ok && Array.isArray(j2.data)) ? j2.data : [];
+      if (!r2.ok || !j2.ok || !Array.isArray(j2.data)) {
+        throw new Error(j2.error || 'No se pudieron actualizar los cursos disponibles');
+      }
+      const list = j2.data;
       setModal(m => ({ ...m, cursos: list }));
-      const refresh = await fetch(api('/api/docentes'));
-      const jdoc = await refresh.json();
-      setData(Array.isArray(jdoc.data) ? jdoc.data : []);
-      await cargarAsignados(dni);
       try { window.dispatchEvent(new Event('cursos-updated')); } catch (_) {}
     } catch (e) {
       setModal(m => ({ ...m, error: e.message }));
+    } finally {
+      setAssignmentSaving(false);
     }
   };
 
@@ -107,6 +129,8 @@ function ListaDocentes({ onRegister }) {
     const dni = modal.dni;
     const ids = Array.isArray(modal.selectedIds) ? modal.selectedIds.filter(Boolean) : [];
     if (!dni || ids.length === 0) return;
+    const assignedIds = [];
+    setAssignmentSaving(true);
     try {
       for (const cid of ids) {
         const resp = await fetch(api('/api/asignaciones'), {
@@ -116,15 +140,36 @@ function ListaDocentes({ onRegister }) {
         });
         const json = await resp.json();
         if (!resp.ok || !json.ok) throw new Error(json.error || 'Error al asignar');
+        assignedIds.push(Number(cid));
+        const course = modal.cursos.find((item) => Number(item.id) === Number(cid));
+        if (course) {
+          setAsignadosByDni((current) => ({
+            ...current,
+            [dni]: [
+              ...(current[dni] || []).filter((item) => Number(item.id) !== Number(cid)),
+              course
+            ]
+          }));
+        }
       }
+      await cargarDocentes();
+      if (!(await cargarAsignados(dni))) return;
       cerrarModal();
-      const refresh = await fetch(api('/api/docentes'));
-      const j2 = await refresh.json();
-      setData(Array.isArray(j2.data) ? j2.data : []);
-      await cargarAsignados(dni);
       try { window.dispatchEvent(new Event('cursos-updated')); } catch (_) {}
     } catch (e) {
-      setModal(m => ({ ...m, error: e.message }));
+      let errorMessage = e.message || 'No se pudieron asignar todos los cursos';
+      if (assignedIds.length > 0) {
+        try {
+          await cargarDocentes();
+        } catch (refreshError) {
+          errorMessage = `${errorMessage}. ${refreshError.message || 'No se pudo actualizar la lista de docentes'}`;
+        }
+        await cargarAsignados(dni);
+        try { window.dispatchEvent(new Event('cursos-updated')); } catch (_) {}
+      }
+      setModal(m => ({ ...m, error: errorMessage }));
+    } finally {
+      setAssignmentSaving(false);
     }
   };
 
@@ -162,11 +207,11 @@ function ListaDocentes({ onRegister }) {
         });
         return;
       }
+      setData((current) => current.map((docente) => (
+        String(docente.dni) === d ? { ...docente, ...body } : docente
+      )));
       cancelarEdicion();
-      const refresh = await fetch(api('/api/docentes'));
-      const j2 = await refresh.json();
-      if (!refresh.ok || !j2.ok) throw new Error(j2.error || 'No se pudo actualizar la lista de docentes');
-      setData(Array.isArray(j2.data) ? j2.data : []);
+      await cargarDocentes();
     } catch (requestError) {
       setConfirmModal({
         open: true,
@@ -241,14 +286,14 @@ function ListaDocentes({ onRegister }) {
   };
 
   const executeDelete = async (dni) => {
+    setConfirmActionLoading(true);
     try {
       const resp = await fetch(api(`/api/docentes/${encodeURIComponent(dni)}`), { method: 'DELETE' });
       const json = await resp.json();
       if (resp.ok && json.ok) {
         if (editingDni === dni) cancelarEdicion();
-        const refresh = await fetch(api('/api/docentes'));
-        const j2 = await refresh.json();
-        setData(Array.isArray(j2.data) ? j2.data : []);
+        setData((current) => current.filter((docente) => String(docente.dni) !== String(dni)));
+        await cargarDocentes();
         try { window.dispatchEvent(new Event('cursos-updated')); } catch (_) {}
         
         setConfirmModal({
@@ -275,6 +320,8 @@ function ListaDocentes({ onRegister }) {
         message: e.message,
         onConfirm: () => setConfirmModal(prev => ({ ...prev, open: false }))
       });
+    } finally {
+      setConfirmActionLoading(false);
     }
   };
 
@@ -283,10 +330,20 @@ function ListaDocentes({ onRegister }) {
       setLoadingByDni(s => ({ ...s, [dni]: true }));
       const resp = await fetch(api(`/api/docentes/${dni}/cursos`));
       const json = await resp.json();
-      const list = (resp.ok && json.ok && Array.isArray(json.data)) ? json.data : [];
-      setAsignadosByDni(m => ({ ...m, [dni]: list }));
-    } catch (e) {
-      setAsignadosByDni(m => ({ ...m, [dni]: [] }));
+      if (!resp.ok || !json.ok || !Array.isArray(json.data)) {
+        throw new Error(json.error || 'No se pudieron cargar los cursos asignados');
+      }
+      setAsignadosByDni(m => ({ ...m, [dni]: json.data }));
+      return true;
+    } catch (error) {
+      setConfirmModal({
+        open: true,
+        type: 'error',
+        title: 'No se pudieron actualizar los cursos',
+        message: error.message || 'Inténtalo nuevamente.',
+        onConfirm: () => setConfirmModal(current => ({ ...current, open: false }))
+      });
+      return false;
     } finally {
       setLoadingByDni(s => ({ ...s, [dni]: false }));
     }
@@ -310,9 +367,7 @@ function ListaDocentes({ onRegister }) {
       const json = await resp.json();
       if (!resp.ok || !json.ok) throw new Error(json.error || 'No se pudo quitar asignación');
       setAsignadosByDni(m => ({ ...m, [dni]: (m[dni] || []).filter(c => c.id !== cursoId) }));
-      const refresh = await fetch(api('/api/docentes'));
-      const j2 = await refresh.json();
-      setData(Array.isArray(j2.data) ? j2.data : []);
+      await cargarDocentes();
       try { window.dispatchEvent(new Event('cursos-updated')); } catch (_) {}
     } catch (e) {
       setConfirmModal({
@@ -565,13 +620,14 @@ function ListaDocentes({ onRegister }) {
                     <span style={{ flex: 1 }}>{formatearNombreCurso(c.nombre)}</span>
                     <button 
                       type="button" 
+                      disabled={assignmentSaving}
                       title={`Asignar ${formatearNombreCurso(c.nombre)} a ${modal.dni}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         asignarUno(c.id);
                       }}
                     >
-                      Asignar
+                      {assignmentSaving ? 'Asignando…' : 'Asignar'}
                     </button>
                   </div>
                 ))}
@@ -580,8 +636,10 @@ function ListaDocentes({ onRegister }) {
               <p>No hay cursos disponibles</p>
             )}
             <div className="modal-actions">
-              <button type="button" onClick={cerrarModal}>Cerrar</button>
-              <button type="button" onClick={confirmarAsignacionMultiple} disabled={!modal.selectedIds || modal.selectedIds.length === 0}>Asignar seleccionados</button>
+              <button type="button" onClick={cerrarModal} disabled={assignmentSaving}>Cerrar</button>
+              <button type="button" onClick={confirmarAsignacionMultiple} disabled={assignmentSaving || !modal.selectedIds || modal.selectedIds.length === 0}>
+                {assignmentSaving ? 'Asignando…' : 'Asignar seleccionados'}
+              </button>
             </div>
           </div>
         </div>
@@ -655,8 +713,10 @@ function ListaDocentes({ onRegister }) {
             <div className="modal-actions">
               {confirmModal.type === 'confirm' ? (
                 <>
-                  <button className="btn-secondary" onClick={() => setConfirmModal(prev => ({ ...prev, open: false }))}>Cancelar</button>
-                  <button className="btn-danger" onClick={confirmModal.onConfirm}>Confirmar</button>
+                  <button className="btn-secondary" onClick={() => setConfirmModal(prev => ({ ...prev, open: false }))} disabled={confirmActionLoading}>Cancelar</button>
+                  <button className="btn-danger" onClick={confirmModal.onConfirm} disabled={confirmActionLoading}>
+                    {confirmActionLoading ? 'Eliminando…' : 'Confirmar'}
+                  </button>
                 </>
               ) : (
                 <button className="btn-primary" onClick={confirmModal.onConfirm || (() => setConfirmModal(prev => ({ ...prev, open: false })))}>Aceptar</button>

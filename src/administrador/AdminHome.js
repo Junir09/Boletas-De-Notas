@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Building2, Home, UserPlus, GraduationCap, Users, BookOpen, Settings, LogOut, CalendarDays } from 'lucide-react';
+import { Building2, Home, UserPlus, GraduationCap, Users, BookOpen, Settings, LogOut, CalendarDays, Award } from 'lucide-react';
 
 import RegistrarEstudiantes from './RegistrarEstudiantes';
 import RegistrarDocentes from './RegistrarDocentes';
@@ -8,6 +8,7 @@ import ListaDocentes from './ListaDocentes';
 import ConfiguracionSistema from './ConfiguracionSistema';
 import Cursos from './Cursos';
 import AsignarGrados from './AsignarGrados';
+import Graduados from './Graduados';
 import { api } from '../api';
 import logoDefault from '../assets/images/logo.png';
 import '../assets/css/admin/sidebar.css';
@@ -164,6 +165,10 @@ function AdminHome() {
             <Settings size={18} aria-hidden="true" />
             <span>Configuración</span>
           </button>
+          <button className={vista === 'graduados' ? 'active' : ''} aria-current={vista === 'graduados' ? 'page' : undefined} onClick={() => ir('graduados')}>
+            <Award size={18} aria-hidden="true" />
+            <span>Graduados</span>
+          </button>
         </nav>
         <div className="admin-sidebar-bottom">
           <button onClick={cerrarSesion} className="admin-logout">
@@ -238,6 +243,7 @@ function AdminHome() {
         {vista === 'config' && <ConfiguracionSistema />}
         {vista === 'cursos' && <Cursos />}
         {vista === 'asignar_grados' && <AsignarGrados />}
+        {vista === 'graduados' && <Graduados />}
       </main>
     </div>
   );

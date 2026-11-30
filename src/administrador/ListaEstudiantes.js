@@ -17,6 +17,7 @@ function ListaEstudiantes({ onRegister }) {
     message: '',
     onConfirm: null 
   });
+  const [modalActionLoading, setModalActionLoading] = useState(false);
 
   // Filtros
   const [grados, setGrados] = useState([]);
@@ -38,22 +39,26 @@ function ListaEstudiantes({ onRegister }) {
         // Cargar estudiantes
         const resp = await fetch(api('/api/estudiantes'));
         const json = await resp.json();
-        if (!resp.ok || !json.ok) throw new Error(json.error || 'Error al cargar estudiantes');
-        setData(Array.isArray(json.data) ? json.data : []);
+        if (!resp.ok || !json.ok || !Array.isArray(json.data)) {
+          throw new Error(json.error || 'Error al cargar estudiantes');
+        }
+        setData(json.data);
 
         // Cargar grados
         const respGrados = await fetch(api('/api/grados'));
         const jsonGrados = await respGrados.json();
-        if (jsonGrados.ok && Array.isArray(jsonGrados.data)) {
-          setGrados(jsonGrados.data);
+        if (!respGrados.ok || !jsonGrados.ok || !Array.isArray(jsonGrados.data)) {
+          throw new Error(jsonGrados.error || 'Error al cargar grados');
         }
+        setGrados(jsonGrados.data);
 
         // Cargar secciones
         const respSecciones = await fetch(api('/api/secciones'));
         const jsonSecciones = await respSecciones.json();
-        if (jsonSecciones.ok && Array.isArray(jsonSecciones.data)) {
-          setSecciones(jsonSecciones.data);
+        if (!respSecciones.ok || !jsonSecciones.ok || !Array.isArray(jsonSecciones.data)) {
+          throw new Error(jsonSecciones.error || 'Error al cargar secciones');
         }
+        setSecciones(jsonSecciones.data);
 
       } catch (e) {
         setError(e.message);
@@ -65,11 +70,13 @@ function ListaEstudiantes({ onRegister }) {
   }, []);
 
   const refreshData = async () => {
-    try {
-      const resp = await fetch(api('/api/estudiantes'));
-      const json = await resp.json();
-      if (json.ok) setData(Array.isArray(json.data) ? json.data : []);
-    } catch (_) {}
+    const resp = await fetch(api('/api/estudiantes'));
+    const json = await resp.json();
+    if (!resp.ok || !json.ok || !Array.isArray(json.data)) {
+      throw new Error(json.error || 'No se pudo actualizar la lista de estudiantes');
+    }
+    setData(json.data);
+    setError('');
   };
 
   // Filtrado local
@@ -101,6 +108,7 @@ function ListaEstudiantes({ onRegister }) {
   };
 
   const executeDelete = async (dni) => {
+    setModalActionLoading(true);
     try {
       const resp = await fetch(api(`/api/estudiantes/${dni}`), { method: 'DELETE' });
       const json = await resp.json();
@@ -130,6 +138,8 @@ function ListaEstudiantes({ onRegister }) {
         message: e.message,
         onConfirm: () => setModal(prev => ({ ...prev, open: false }))
       });
+    } finally {
+      setModalActionLoading(false);
     }
   };
 
@@ -154,6 +164,8 @@ function ListaEstudiantes({ onRegister }) {
   };
 
   const executeBulkDelete = async () => {
+    let deletionSucceeded = false;
+    setModalActionLoading(true);
     try {
       const query = new URLSearchParams();
       if (filtroGrado) query.append('grado', filtroGrado);
@@ -173,7 +185,12 @@ function ListaEstudiantes({ onRegister }) {
       }
       
       if (resp.ok && json.ok) {
-        refreshData();
+        deletionSucceeded = true;
+        setData((current) => current.filter((student) => (
+          (filtroGrado && String(student.grado) !== String(filtroGrado))
+          || (filtroSeccion && String(student.seccion) !== String(filtroSeccion))
+        )));
+        await refreshData();
         setModal({
           open: true,
           type: 'success',
@@ -194,10 +211,14 @@ function ListaEstudiantes({ onRegister }) {
       setModal({
         open: true,
         type: 'error',
-        title: 'Error de conexión',
-        message: e.message,
+        title: deletionSucceeded ? 'Lista desactualizada' : 'Error de conexión',
+        message: e.message || (deletionSucceeded
+          ? 'Se eliminaron los registros, pero no se pudo actualizar la lista.'
+          : 'No se pudo completar la eliminación.'),
         onConfirm: () => setModal(prev => ({ ...prev, open: false }))
       });
+    } finally {
+      setModalActionLoading(false);
     }
   };
 
@@ -220,6 +241,7 @@ function ListaEstudiantes({ onRegister }) {
   };
 
   const handleSaveEdit = async () => {
+    let updateSucceeded = false;
     try {
       const resp = await fetch(api(`/api/estudiantes/${editingDni}`), {
         method: 'PUT',
@@ -228,8 +250,14 @@ function ListaEstudiantes({ onRegister }) {
       });
       const json = await resp.json();
       if (resp.ok && json.ok) {
+        updateSucceeded = true;
+        setData((current) => current.map((student) => (
+          String(student.dni) === String(editingDni)
+            ? { ...student, ...editData }
+            : student
+        )));
         handleCancelEdit();
-        refreshData();
+        await refreshData();
         setModal({
           open: true,
           type: 'success',
@@ -250,8 +278,10 @@ function ListaEstudiantes({ onRegister }) {
       setModal({
         open: true,
         type: 'error',
-        title: 'Error de conexión',
-        message: e.message,
+        title: updateSucceeded ? 'Lista desactualizada' : 'Error de conexión',
+        message: e.message || (updateSucceeded
+          ? 'Los cambios se guardaron, pero no se pudo actualizar la lista.'
+          : 'No se pudieron guardar los cambios.'),
         onConfirm: () => setModal(prev => ({ ...prev, open: false }))
       });
     }
@@ -461,8 +491,10 @@ function ListaEstudiantes({ onRegister }) {
             <div className="lista-estudiantes-modal-actions">
               {modal.type === 'confirm' ? (
                 <>
-                  <button className="btn-secondary" onClick={() => setModal(prev => ({ ...prev, open: false }))}>Cancelar</button>
-                  <button className="btn-danger" onClick={modal.onConfirm}>Eliminar</button>
+                  <button className="btn-secondary" onClick={() => setModal(prev => ({ ...prev, open: false }))} disabled={modalActionLoading}>Cancelar</button>
+                  <button className="btn-danger" onClick={modal.onConfirm} disabled={modalActionLoading}>
+                    {modalActionLoading ? 'Eliminando…' : 'Eliminar'}
+                  </button>
                 </>
               ) : (
                 <button className="btn-primary" onClick={modal.onConfirm}>Aceptar</button>

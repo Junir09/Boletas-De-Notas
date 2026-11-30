@@ -64,14 +64,20 @@ function Cursos() {
       const [jDisp, jCursos, jClasificaciones] = await Promise.all([
         rDisp.json(), rCursos.json(), rClasificaciones.json()
       ]);
-      if (!rDisp.ok || !jDisp.ok || !rCursos.ok || !jCursos.ok || !rClasificaciones.ok || !jClasificaciones.ok) {
+      if (
+        !rDisp.ok || !jDisp.ok || !Array.isArray(jDisp.data)
+        || !rCursos.ok || !jCursos.ok || !Array.isArray(jCursos.data)
+        || !rClasificaciones.ok || !jClasificaciones.ok || !Array.isArray(jClasificaciones.data)
+      ) {
         throw new Error(jClasificaciones.error || 'No se pudo cargar cursos');
       }
-      setCursosDisponibles(jDisp.ok && Array.isArray(jDisp.data) ? jDisp.data : []);
-      setCursos(jCursos.ok && Array.isArray(jCursos.data) ? jCursos.data : []);
-      setClasificacionesCursos(Array.isArray(jClasificaciones.data) ? jClasificaciones.data : []);
+      setCursosDisponibles(jDisp.data);
+      setCursos(jCursos.data);
+      setClasificacionesCursos(jClasificaciones.data);
+      return true;
     } catch (e) {
       setModal({ visible: true, type: 'error', message: e.message || 'No se pudo cargar cursos' });
+      return false;
     }
   };
 
@@ -85,30 +91,38 @@ function Cursos() {
       const [jAsignaciones, jGrados, jSecciones] = await Promise.all([
         rAsignaciones.json(), rGrados.json(), rSecciones.json()
       ]);
-      if (!rAsignaciones.ok || !jAsignaciones.ok || !rGrados.ok || !jGrados.ok || !rSecciones.ok || !jSecciones.ok) {
+      if (
+        !rAsignaciones.ok || !jAsignaciones.ok || !Array.isArray(jAsignaciones.data)
+        || !rGrados.ok || !jGrados.ok || !Array.isArray(jGrados.data)
+        || !rSecciones.ok || !jSecciones.ok || !Array.isArray(jSecciones.data)
+      ) {
         throw new Error('No se pudo cargar la asignación de cursos');
       }
-      setAsignaciones(Array.isArray(jAsignaciones.data) ? jAsignaciones.data : []);
-      setGrados(Array.isArray(jGrados.data) ? jGrados.data : []);
-      setSecciones(Array.isArray(jSecciones.data) ? jSecciones.data : []);
+      setAsignaciones(jAsignaciones.data);
+      setGrados(jGrados.data);
+      setSecciones(jSecciones.data);
+      return true;
     } catch (e) {
       setModal({ visible: true, type: 'error', message: e.message || 'No se pudo cargar la asignación de cursos' });
+      return false;
     }
   };
 
   const cargarCompetencias = async (courseId) => {
     if (!courseId) {
       setCompetencias([]);
-      return;
+      return true;
     }
     try {
       const response = await fetch(api(`/api/cursos/${courseId}/competencias`));
       const result = await response.json();
       if (!response.ok || !result.ok || !Array.isArray(result.data)) throw new Error(result.error || 'No se pudieron cargar las competencias');
       setCompetencias(result.data);
+      return true;
     } catch (e) {
       setCompetencias([]);
       setModal({ visible: true, type: 'error', message: e.message || 'No se pudieron cargar las competencias' });
+      return false;
     }
   };
 
@@ -144,7 +158,7 @@ function Cursos() {
       const json = await resp.json();
       if (!resp.ok || !json.ok) { setModal({ visible: true, type: 'error', message: json.error || 'Error al crear curso' }); return; }
       setNombreCurso(''); setDescripcionCurso('');
-      await cargarDatos();
+      if (!(await cargarDatos())) return;
       setCompetenciaCursoId(Number(json.id));
       setModal({ visible: true, type: 'success', message: 'Curso creado' });
     } catch (e) {
@@ -179,7 +193,7 @@ function Cursos() {
       });
       const json = await resp.json();
       if (!resp.ok || !json.ok) { setModal({ visible: true, type: 'error', message: json.error || 'Error al actualizar' }); return; }
-      await cargarDatos();
+      if (!(await cargarDatos())) return;
       cancelarEdicion();
       setModal({ visible: true, type: 'success', message: 'Curso actualizado' });
     } catch (e) {
@@ -194,7 +208,7 @@ function Cursos() {
       const resp = await fetch(api(`/api/cursos/${cid}`), { method: 'DELETE' });
       const json = await resp.json();
       if (!resp.ok || !json.ok) { setModal({ visible: true, type: 'error', message: json.error || 'Error al eliminar' }); return; }
-      await cargarDatos();
+      if (!(await cargarDatos())) return;
       if (Number(competenciaCursoId) === cid) setCompetenciaCursoId(0);
       setModal({ visible: true, type: 'success', message: 'Curso eliminado' });
     } catch (e) {
@@ -224,7 +238,7 @@ function Cursos() {
       setSelCursoId(0);
       setSelGradoId(0);
       setSelSeccionId(0);
-      await cargarAsignaciones();
+      if (!(await cargarAsignaciones())) return;
       setModal({ visible: true, type: 'success', message: 'Curso asignado al grado y sección' });
     } catch (e) {
       setModal({ visible: true, type: 'error', message: e.message || 'No se pudo asignar el curso' });
@@ -250,7 +264,7 @@ function Cursos() {
       }
       if (type === 'area_curricular') setCursoAreaId(0);
       else setCursoTransversalId(0);
-      await cargarDatos();
+      if (!(await cargarDatos())) return;
       setModal({ visible: true, type: 'success', message: 'Curso clasificado correctamente' });
     } catch (e) {
       setModal({ visible: true, type: 'error', message: e.message || 'No se pudo clasificar el curso' });
@@ -265,7 +279,7 @@ function Cursos() {
         setModal({ visible: true, type: 'error', message: result.error || 'No se pudo quitar la clasificación' });
         return;
       }
-      await cargarDatos();
+      if (!(await cargarDatos())) return;
       setModal({ visible: true, type: 'success', message: 'Clasificación quitada' });
     } catch (e) {
       setModal({ visible: true, type: 'error', message: e.message || 'No se pudo quitar la clasificación' });
@@ -281,7 +295,7 @@ function Cursos() {
         setModal({ visible: true, type: 'error', message: result.error || 'No se pudo eliminar la asignación' });
         return;
       }
-      await cargarAsignaciones();
+      if (!(await cargarAsignaciones())) return;
       setModal({ visible: true, type: 'success', message: 'Asignación eliminada' });
     } catch (e) {
       setModal({ visible: true, type: 'error', message: e.message || 'No se pudo eliminar la asignación' });
@@ -310,7 +324,7 @@ function Cursos() {
         return;
       }
       setCompetenciaNombre('');
-      await cargarCompetencias(competenciaCursoId);
+      if (!(await cargarCompetencias(competenciaCursoId))) return;
       setModal({ visible: true, type: 'success', message: 'Competencia creada' });
     } catch (e) {
       setModal({ visible: true, type: 'error', message: e.message || 'No se pudo crear la competencia' });
@@ -344,8 +358,8 @@ function Cursos() {
         setModal({ visible: true, type: 'error', message: result.error || 'No se pudo actualizar la competencia' });
         return;
       }
+      if (!(await cargarCompetencias(competenciaCursoId))) return;
       cancelarEdicionCompetencia();
-      await cargarCompetencias(competenciaCursoId);
       setModal({ visible: true, type: 'success', message: 'Competencia actualizada' });
     } catch (e) {
       setModal({ visible: true, type: 'error', message: e.message || 'No se pudo actualizar la competencia' });
@@ -365,7 +379,7 @@ function Cursos() {
         setModal({ visible: true, type: 'error', message: result.error || 'No se pudo eliminar la competencia' });
         return;
       }
-      await cargarCompetencias(competenciaCursoId);
+      if (!(await cargarCompetencias(competenciaCursoId))) return;
       setModal({ visible: true, type: 'success', message: 'Competencia eliminada' });
     } catch (e) {
       setModal({ visible: true, type: 'error', message: e.message || 'No se pudo eliminar la competencia' });

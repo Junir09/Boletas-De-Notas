@@ -19,10 +19,16 @@ if (typeof window !== 'undefined' && window.fetch) {
   const originalFetch = window.fetch.bind(window);
   window.fetch = (input, init = {}) => {
     const url = typeof input === 'string' ? input : input && input.url;
-    if (url && url.includes('/api/') && getAuthToken()) {
-      const headers = new Headers(init.headers || {});
-      headers.set('Authorization', `Bearer ${getAuthToken()}`);
-      init = { ...init, headers };
+    const isApiRequest = Boolean(url && url.includes('/api/'));
+    if (isApiRequest) {
+      const method = String(init.method || (input && input.method) || 'GET').toUpperCase();
+      if (method === 'GET') init = { ...init, cache: 'no-store' };
+      const token = getAuthToken();
+      if (token) {
+        const headers = new Headers(init.headers || {});
+        headers.set('Authorization', `Bearer ${token}`);
+        init = { ...init, headers };
+      }
     }
     return originalFetch(input, init);
   };

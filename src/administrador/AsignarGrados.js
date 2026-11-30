@@ -63,24 +63,41 @@ function AsignarGrados() {
     try {
       const resp = await fetch(api('/api/estudiantes'));
       const json = await resp.json();
-      setEstudiantes(json.ok && Array.isArray(json.data) ? json.data : []);
-    } catch (_) {}
+      if (!resp.ok || !json.ok || !Array.isArray(json.data)) {
+        throw new Error(json.error || 'No se pudieron cargar los estudiantes');
+      }
+      setEstudiantes(json.data);
+      return true;
+    } catch (error) {
+      setStatus(error.message || 'No se pudieron cargar los estudiantes');
+      return false;
+    }
   };
 
   const cargarGrados = async () => {
     try {
       const resp = await fetch(api('/api/grados'));
       const json = await resp.json();
-      setGrados(json.ok && Array.isArray(json.data) ? json.data : []);
-    } catch (_) {}
+      if (!resp.ok || !json.ok || !Array.isArray(json.data)) {
+        throw new Error(json.error || 'No se pudieron cargar los grados');
+      }
+      setGrados(json.data);
+    } catch (error) {
+      setStatus(error.message || 'No se pudieron cargar los grados');
+    }
   };
 
   const cargarSecciones = async () => {
     try {
       const resp = await fetch(api('/api/secciones'));
       const json = await resp.json();
-      setSecciones(json.ok && Array.isArray(json.data) ? json.data : []);
-    } catch (_) {}
+      if (!resp.ok || !json.ok || !Array.isArray(json.data)) {
+        throw new Error(json.error || 'No se pudieron cargar las secciones');
+      }
+      setSecciones(json.data);
+    } catch (error) {
+      setStatus(error.message || 'No se pudieron cargar las secciones');
+    }
   };
 
   useEffect(() => { 
@@ -175,11 +192,11 @@ function AsignarGrados() {
       });
       const json = await resp.json();
       if (!resp.ok || !json.ok) { setStatus(json.error || 'Error al asignar'); return; }
-      setStatus(`Asignados: ${json.affected}`);
+      if (!(await cargar())) return;
       limpiarSeleccion();
-      await cargar();
+      setStatus(`Asignados: ${json.affected}`);
     } catch (e) {
-      setStatus('No se pudo asignar');
+      setStatus(e.message || 'No se pudo asignar');
     }
   };
 
@@ -194,9 +211,9 @@ function AsignarGrados() {
       });
       const json = await resp.json();
       if (!resp.ok || !json.ok) { setStatus(json.error || 'Error al promover'); return; }
+      if (!(await cargar())) return;
       setStatus(`Promovidos: ${json.affected}`);
-      await cargar();
-    } catch (_) { setStatus('No se pudo promover'); }
+    } catch (error) { setStatus(error.message || 'No se pudo promover'); }
   };
 
   const bajar = async () => {
@@ -209,9 +226,9 @@ function AsignarGrados() {
       });
       const json = await resp.json();
       if (!resp.ok || !json.ok) { setStatus(json.error || 'Error al bajar'); return; }
+      if (!(await cargar())) return;
       setStatus(`Bajados: ${json.affected}`);
-      await cargar();
-    } catch (_) { setStatus('No se pudo bajar'); }
+    } catch (error) { setStatus(error.message || 'No se pudo bajar'); }
   };
 
   const tokensBusqueda = buildTokens(busquedaDni);
@@ -378,9 +395,9 @@ function AsignarGrados() {
                               });
                               const json = await resp.json();
                               if (!resp.ok || !json.ok) { setStatus(json.error || 'Error al promover'); return; }
+                              if (!(await cargar())) return;
                               setStatus(`Promovido: ${e.apellidos} ${e.nombres}`);
-                              await cargar();
-                            } catch (_) { setStatus('No se pudo promover'); }
+                            } catch (error) { setStatus(error.message || 'No se pudo promover'); }
                           }} title={`Promover un grado a ${e.apellidos} ${e.nombres}`} aria-label={`Promover un grado a ${e.apellidos} ${e.nombres}`}>
                             <ArrowUpCircle size={18} />
                           </button>
@@ -395,9 +412,9 @@ function AsignarGrados() {
                               });
                               const json = await resp.json();
                               if (!resp.ok || !json.ok) { setStatus(json.error || 'Error al bajar'); return; }
+                              if (!(await cargar())) return;
                               setStatus(`Bajado: ${e.apellidos} ${e.nombres}`);
-                              await cargar();
-                            } catch (_) { setStatus('No se pudo bajar'); }
+                            } catch (error) { setStatus(error.message || 'No se pudo bajar'); }
                           }} title={`Bajar un grado a ${e.apellidos} ${e.nombres}`} aria-label={`Bajar un grado a ${e.apellidos} ${e.nombres}`}>
                             <ArrowDownCircle size={18} />
                           </button>

@@ -17,24 +17,12 @@ function RegistrarEstudiantes() {
 
   const closeModal = () => setModal({ visible: false, type: 'success', message: '' });
 
-  const downloadTemplate = (format) => {
+  const downloadTemplate = () => {
     const header = ['DNI', 'Apellidos y nombres', 'Grado', 'Sección'];
-    if (format === 'xlsx') {
-      const worksheet = XLSX.utils.aoa_to_sheet([header]);
-      const workbook = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(workbook, worksheet, 'Estudiantes');
-      XLSX.writeFile(workbook, 'plantilla_estudiantes.xlsx');
-      return;
-    }
-
-    const csv = `\ufeff${header.map(csvEscape).join(',')}`;
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'plantilla_estudiantes.csv';
-    link.click();
-    URL.revokeObjectURL(url);
+    const worksheet = XLSX.utils.aoa_to_sheet([header]);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Estudiantes');
+    XLSX.writeFile(workbook, 'plantilla_estudiantes.xlsx');
   };
 
   // Helper: separa "Apellidos y nombres" en dos campos
@@ -61,49 +49,11 @@ function RegistrarEstudiantes() {
     return { apellidos: 'N/A', nombres: tokens[0] };
   };
 
-  const exportCSV = () => {
-    const doExport = (list) => {
-      const bom = '\ufeff'; // BOM para compatibilidad con Excel y UTF-8
-      const header = ['DNI','Apellidos y nombres', 'Grado', 'Sección'];
-      const lines = [header]
-        .concat(list.map(r => [
-          r.dni, 
-          `${r.apellidos} ${r.nombres}`.trim(),
-          r.grado ? (String(r.grado).includes('°') ? r.grado : `${r.grado}°`) : '',
-          r.seccion || ''
-        ]))
-        .map(cols => cols.map(csvEscape).join(','));
-      const csv = bom + lines.join('\r\n');
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = 'estudiantes.csv'; a.click();
-      URL.revokeObjectURL(url);
-    };
-    if (rows.length > 0) {
-      doExport(rows);
-    } else {
-      // Si no hay filas cargadas, exportar desde la BD
-      fetch(api('/api/estudiantes'))
-        .then(r => r.json())
-        .then(j => {
-          if (j && j.ok && Array.isArray(j.data) && j.data.length > 0) doExport(j.data);
-          else setModal({ visible: true, type: 'error', message: 'No hay datos para exportar' });
-        })
-        .catch(() => setModal({ visible: true, type: 'error', message: 'No se pudo obtener datos de la BD' }));
-    }
-  };
-
   const importFile = async (file) => {
     if (!file) return;
     const name = file.name.toLowerCase();
     try {
-      if (name.endsWith('.csv')) {
-        const text = await file.text();
-        const parsed = parseCsv(text);
-        setRows(parsed);
-        await saveToDb(parsed);
-      } else if (name.endsWith('.xlsx')) {
+      if (name.endsWith('.xlsx')) {
         const data = await file.arrayBuffer();
         const wb = XLSX.read(data, { type: 'array' });
         const ws = wb.Sheets[wb.SheetNames[0]];
@@ -167,7 +117,7 @@ function RegistrarEstudiantes() {
         setRows(parsed);
         await saveToDb(parsed);
       } else {
-        setModal({ visible: true, type: 'error', message: 'Formato no soportado. Usa .csv o .xlsx' });
+        setModal({ visible: true, type: 'error', message: 'Formato no soportado. Usa un archivo Excel (.xlsx).' });
       }
     } catch (err) {
       console.error(err);
@@ -280,88 +230,6 @@ function RegistrarEstudiantes() {
     }
   };
 
-  // CSV helpers: parser con comillas/BOM y escape seguro
-  const parseCsv = (text) => {
-    let t = String(text || '');
-    if (t.charCodeAt(0) === 0xFEFF) t = t.slice(1); // quitar BOM
-    const lines = t.split(/\r?\n/).filter(line => line.trim().length > 0);
-    if (lines.length === 0) return [];
-    // Detectar separador: si el header tiene más ';' que ',' usar ';'
-    const sep = (lines[0].split(';').length > lines[0].split(',').length) ? ';' : ',';
-    const header = parseCsvLine(lines[0], sep);
-    const lower = header.map(h => h.toLowerCase());
-    const dniIdx = lower.findIndex(h => h.includes('dni'));
-    const anIdx = lower.findIndex(h => h.includes('apellidos y nombres'));
-    const aIdx = lower.indexOf('apellidos');
-    const nIdx = lower.indexOf('nombres');
-    const gIdx = lower.findIndex(h => h.includes('grado'));
-    const sIdx = lower.findIndex(h => h.includes('seccion') || h.includes('sección'));
-
-    const hasApellidosNombres = anIdx !== -1;
-    return lines.slice(1).map(line => {
-      const cols = parseCsvLine(line, sep);
-      
-      const dni = (dniIdx !== -1 ? cols[dniIdx] : cols[0]) || '';
-      let apellidos = '', nombres = '';
-      let grado = '', seccion = '';
-
-      if (hasApellidosNombres) {
-        const full = (cols[anIdx] || '').trim();
-        const { apellidos: a, nombres: n } = splitFullName(full);
-        apellidos = a; nombres = n;
-      } else if (aIdx !== -1 && nIdx !== -1) {
-        apellidos = (cols[aIdx] || '').trim();
-        nombres = (cols[nIdx] || '').trim();
-      } else {
-        // Fallback positional
-        if (cols.length >= 4) {
-           const full = (cols[1] || '').trim();
-           const parts = splitFullName(full);
-           apellidos = parts.apellidos;
-           nombres = parts.nombres;
-        } else {
-           apellidos = (cols[1] || '').trim();
-           nombres = (cols[2] || '').trim();
-        }
-      }
-      
-      grado = gIdx !== -1 ? (cols[gIdx] || '').trim() : 
-              (cols.length >= 4 ? (cols[2] || '').trim() : '');
-      seccion = sIdx !== -1 ? (cols[sIdx] || '').trim() : 
-              (cols.length >= 4 ? (cols[3] || '').trim() : '');
-
-      return { dni: dni.trim(), apellidos, nombres, grado, seccion };
-    }).filter(x => x.dni && x.apellidos && x.nombres);
-  };
-
-  const parseCsvLine = (line, sep = ',') => {
-    const out = [];
-    let cur = '';
-    let inQuotes = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (inQuotes) {
-        if (ch === '"') {
-          if (line[i + 1] === '"') { cur += '"'; i++; } else { inQuotes = false; }
-        } else {
-          cur += ch;
-        }
-      } else {
-        if (ch === '"') { inQuotes = true; }
-        else if (ch === sep) { out.push(cur); cur = ''; }
-        else { cur += ch; }
-      }
-    }
-    out.push(cur);
-    return out.map(s => s.trim());
-  };
-
-  const csvEscape = (v) => {
-    const s = String(v ?? '');
-    if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
-    return s;
-  };
-
  return (
     <div className="registrar-estudiantes" data-no-action-modal="true">
       <header className="header-section">
@@ -427,7 +295,7 @@ function RegistrarEstudiantes() {
       <section className="card card--import">
         <h3>Importar estudiantes</h3>
         <p className="import-description">
-          Descarga una plantilla, complétala y súbela en formato Excel o CSV.
+          Descarga una plantilla, complétala y súbela en formato Excel.
         </p>
         <div className="template-download">
           <div className="template-copy">
@@ -435,13 +303,9 @@ function RegistrarEstudiantes() {
             <span>Incluye las columnas requeridas para registrar estudiantes.</span>
           </div>
           <div className="template-actions">
-            <button type="button" className="template-button" onClick={() => downloadTemplate('xlsx')}>
+            <button type="button" className="template-button" onClick={downloadTemplate}>
               <Download size={16} aria-hidden="true" />
               Plantilla Excel
-            </button>
-            <button type="button" className="template-button" onClick={() => downloadTemplate('csv')}>
-              <Download size={16} aria-hidden="true" />
-              Plantilla CSV
             </button>
           </div>
         </div>
@@ -460,14 +324,14 @@ function RegistrarEstudiantes() {
         >
           <span className="upload-icon"><Upload size={20} aria-hidden="true" /></span>
           <strong>Arrastra tu archivo aquí</strong>
-          <span className="upload-hint">o selecciona un archivo Excel (.xlsx) o CSV</span>
+          <span className="upload-hint">o selecciona un archivo Excel (.xlsx)</span>
           <button type="button" className="file-select-button" onClick={() => fileRef.current?.click()}>
             <FileText size={16} aria-hidden="true" />
             Seleccionar archivo
           </button>
           <input
             type="file"
-            accept=".xlsx,.csv"
+            accept=".xlsx"
             onChange={(event) => importFile(event.target.files?.[0])}
             ref={fileRef}
           />
@@ -478,7 +342,6 @@ function RegistrarEstudiantes() {
       <section className="card">
         <h3>Exportar datos</h3>
         <div className="actions-row">
-          <button type="button" onClick={exportCSV}>Exportar CSV</button>
           <button type="button" onClick={exportXLSX}>Exportar Excel (.xlsx)</button>
         </div>
       </section>

@@ -22,7 +22,7 @@ app.use(cors({
   },
   credentials: true
 }));
-app.use(express.json());
+app.use(express.json({ limit: '100mb' }));
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,
@@ -145,7 +145,9 @@ app.use('/api', (req, res, next) => {
       || req.path.startsWith('/periodos-escolares')
       || req.path.startsWith('/curso-grado')
       || req.path === '/cursos/clasificaciones'
-      || req.path === '/boleta-anual';
+      || req.path === '/estudiantes-graduados'
+      || req.path === '/boleta-anual'
+      || req.path === '/boleta-anual/archivos';
     if (!sensitiveRead) return next();
     return requireAuth(req, res, () => {
       if (req.auth.role === 'docente') {
@@ -158,7 +160,9 @@ app.use('/api', (req, res, next) => {
       if (req.path === '/alumnos/inicio') return requireRole(['alumno'])(req, res, next);
       if (req.path === '/admin/resumen') return requireRole(['admin'])(req, res, next);
       if (req.path === '/cursos/clasificaciones') return requireRole(['admin'])(req, res, next);
+      if (req.path === '/estudiantes-graduados') return requireRole(['admin'])(req, res, next);
       if (req.path.startsWith('/docentes')) return requireRole(['admin', 'docente', 'alumno'])(req, res, next);
+      if (req.path === '/periodos-escolares/activo') return requireRole(['admin', 'docente', 'alumno'])(req, res, next);
       if (req.path.startsWith('/periodos-escolares')) return requireRole(['admin', 'docente'])(req, res, next);
       return requireRole(['admin', 'docente', 'alumno'])(req, res, next);
     });
@@ -175,6 +179,12 @@ app.use('/api', (req, res, next) => {
 
 async function ensureSchema() {
   try {
+    await pool.query(
+      'CREATE TABLE IF NOT EXISTS boletas_anuales_archivadas (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, estudiante_dni VARCHAR(20) NOT NULL, periodo_escolar_id INT UNSIGNED NOT NULL, anio SMALLINT UNSIGNED NOT NULL, grado VARCHAR(20) NOT NULL, seccion VARCHAR(20) NULL, promedio_final DECIMAL(5,2) NULL, promedio_minimo DECIMAL(5,2) NOT NULL, datos_boleta MEDIUMTEXT NOT NULL, created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (id), UNIQUE KEY uniq_boleta_archivada_estudiante_periodo (estudiante_dni, periodo_escolar_id), KEY idx_boleta_archivada_anio (anio)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    await pool.query(
+      'CREATE TABLE IF NOT EXISTS estudiantes_graduados (id INT UNSIGNED NOT NULL AUTO_INCREMENT, dni VARCHAR(20) NOT NULL, apellidos VARCHAR(150) NOT NULL, nombres VARCHAR(150) NOT NULL, anio SMALLINT UNSIGNED NOT NULL, grado VARCHAR(20) NOT NULL DEFAULT "5.°", seccion VARCHAR(10) NULL, promedio_final DECIMAL(5,2) NULL, situacion VARCHAR(20) NOT NULL DEFAULT "APROBADO", datos_certificado MEDIUMTEXT NULL, created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (id), UNIQUE KEY uniq_graduado_anio_dni (anio, dni)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
     await pool.query(
       'CREATE TABLE IF NOT EXISTS cursos (id INT UNSIGNED NOT NULL AUTO_INCREMENT, nombre VARCHAR(120) NOT NULL, descripcion VARCHAR(255) NULL, PRIMARY KEY (id), UNIQUE KEY uniq_cursos_nombre (nombre)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
@@ -596,18 +606,268 @@ app.post('/api/periodos-escolares/:id/bimestres/:numero/cerrar', async (req, res
 app.post('/api/periodos-escolares/:id/cerrar', async (req, res) => {
   const id = Number(req.params.id);
   if (!id) return res.status(400).json({ ok: false, error: 'Falta el identificador del año' });
+  const conn = await pool.getConnection();
   try {
-    const [years] = await pool.query('SELECT cerrado FROM periodo_escolar WHERE id = ? LIMIT 1', [id]);
-    if (!years.length) return res.status(404).json({ ok: false, error: 'Año escolar no existe' });
-    if (Boolean(years[0].cerrado)) return res.status(409).json({ ok: false, error: 'El año ya está cerrado permanentemente' });
-    const [periods] = await pool.query(
+    await conn.beginTransaction();
+    const [years] = await conn.query(
+      'SELECT anio, cerrado, promedio_minimo FROM periodo_escolar WHERE id = ? LIMIT 1 FOR UPDATE',
+      [id]
+    );
+    if (!years.length) {
+      await conn.rollback();
+      return res.status(404).json({ ok: false, error: 'Año escolar no existe' });
+    }
+    if (Boolean(years[0].cerrado)) {
+      await conn.rollback();
+      return res.status(409).json({ ok: false, error: 'El año ya está cerrado permanentemente' });
+    }
+    const [periods] = await conn.query(
       'SELECT COUNT(*) AS total, SUM(cerrado = 1) AS cerrados FROM periodo_bimestre WHERE periodo_escolar_id = ?',
       [id]
     );
     if (Number(periods[0].total) !== 4 || Number(periods[0].cerrados) !== 4) {
+      await conn.rollback();
       return res.status(409).json({ ok: false, error: 'Debes cerrar los cuatro bimestres antes de cerrar el año' });
     }
-    await pool.query('UPDATE periodo_escolar SET cerrado = 1, activo = 0 WHERE id = ?', [id]);
+
+    const year = years[0];
+    const minimum = Number(year.promedio_minimo) >= 0 ? Number(year.promedio_minimo) : 11;
+    const [grados] = await conn.query('SELECT id, nombre FROM grados');
+    const numToId = new Map();
+    const idToNum = new Map();
+    grados.forEach((grade) => {
+      const match = String(grade.nombre || '').match(/(\d+)/);
+      if (match) {
+        const number = Number(match[1]);
+        numToId.set(number, grade.id);
+        idToNum.set(grade.id, number);
+      }
+    });
+
+    const [students] = await conn.query(`
+      SELECT e.dni, e.apellidos, e.nombres, e.grado, e.grado_id, e.seccion_id,
+             g.nombre AS grado_nombre, s.nombre AS seccion_nombre
+      FROM estudiantes e
+      LEFT JOIN grados g ON g.id = e.grado_id
+      LEFT JOIN secciones s ON s.id = e.seccion_id
+    `);
+
+    let promoted = 0;
+    let repeated = 0;
+    let graduated = 0;
+
+    for (const student of students) {
+      const gradeNumber = student.grado_id && idToNum.has(student.grado_id)
+        ? idToNum.get(student.grado_id)
+        : Number(String(student.grado || '').match(/(\d+)/)?.[1] || 0);
+      if (!gradeNumber || gradeNumber < 1 || gradeNumber > 5) continue;
+      const gradeId = student.grado_id && idToNum.has(student.grado_id)
+        ? Number(student.grado_id)
+        : numToId.get(gradeNumber) || 0;
+      if (!gradeId) continue;
+
+      const [assignedCourses] = await conn.query(`
+        SELECT DISTINCT c.id, c.nombre, ccl.tipo AS clasificacion
+        FROM curso_grado cg
+        JOIN cursos c ON c.id = cg.curso_id
+        LEFT JOIN curso_clasificacion ccl ON ccl.curso_id = c.id
+        WHERE cg.grado_id = ? AND (cg.seccion_id IS NULL OR cg.seccion_id = ?)
+      `, [gradeId, student.seccion_id || null]);
+
+      const courseResults = [];
+      for (const course of assignedCourses) {
+        const sectionClause = student.seccion_id ? ' AND (ca.seccion_id IS NULL OR ca.seccion_id = ?)' : ' AND ca.seccion_id IS NULL';
+        const params = [course.id, gradeId, id];
+        if (student.seccion_id) params.push(student.seccion_id);
+        const [records] = await conn.query(`
+          SELECT ca.tipo, ca.bimestre, ca.competencia_id, cc.nombre AS competencia,
+                 an.nota
+          FROM curso_actividad ca
+          LEFT JOIN curso_competencia cc ON cc.id = ca.competencia_id
+          LEFT JOIN actividad_nota an
+            ON an.actividad_id = ca.id AND an.estudiante_dni = ?
+          LEFT JOIN grados g ON g.id = ca.grado_id
+          WHERE ca.curso_id = ? AND ca.grado_id = ?
+            AND ca.periodo_escolar_id = ?
+            ${sectionClause}
+          ORDER BY ca.competencia_id, ca.tipo, ca.bimestre
+        `, [String(student.dni), ...params]);
+
+        const competenceMap = new Map();
+        records.forEach((record) => {
+          if (record.nota == null) return;
+          const competenceKey = record.competencia_id
+            ? String(record.competencia_id)
+            : 'sin-competencia';
+          if (!competenceMap.has(competenceKey)) {
+            competenceMap.set(competenceKey, {
+              nombre: record.competencia || 'Promedio del área',
+              annual: [],
+              quarters: new Map()
+            });
+          }
+          const competence = competenceMap.get(competenceKey);
+          const nota = Math.round(Number(record.nota));
+          if (record.tipo === 'anual') competence.annual.push(nota);
+          if (record.tipo === 'bimestre' && record.bimestre >= 1 && record.bimestre <= 4) {
+            competence.quarters.set(Number(record.bimestre), nota);
+          }
+        });
+
+        const competenceResults = [];
+        competenceMap.forEach((competence) => {
+          const annualValue = competence.annual.length
+            ? Math.round(
+              competence.annual.reduce((total, value) => total + value, 0) / competence.annual.length
+            )
+            : null;
+          let finalValue = null;
+          if (annualValue != null) {
+            finalValue = annualValue;
+          } else if (competence.quarters.size) {
+            const values = [...competence.quarters.values()];
+            finalValue = Math.round(values.reduce((total, value) => total + value, 0) / values.length);
+          }
+          if (finalValue != null) {
+            competenceResults.push({
+              competencia: competence.nombre,
+              nota: finalValue,
+              promedio_anual: annualValue,
+              bimestres: Object.fromEntries(
+                [...competence.quarters.entries()].sort(([a], [b]) => a - b)
+              )
+            });
+          }
+        });
+
+        if (competenceResults.length) {
+          const courseAverage = Math.round(
+            competenceResults.reduce((total, item) => total + item.nota, 0) / competenceResults.length
+          );
+          courseResults.push({
+            curso: course.nombre,
+            clasificacion: course.clasificacion || 'area_curricular',
+            nota: courseAverage,
+            competencias: competenceResults
+          });
+        }
+      }
+
+      const approved = courseResults.length > 0
+        && courseResults.every((course) => course.nota >= minimum);
+      const average = courseResults.length
+        ? Math.round(courseResults.reduce((total, course) => total + course.nota, 0) / courseResults.length)
+        : null;
+
+      if (approved) {
+        if (gradeNumber >= 5) {
+          const certificateData = JSON.stringify({
+            anio: year.anio,
+            grado: '5.°',
+            seccion: student.seccion_nombre || student.seccion_id || null,
+            promedio_final: average,
+            promedio_minimo: minimum,
+            cursos: courseResults
+          });
+          await conn.query(`
+            INSERT INTO estudiantes_graduados
+              (dni, apellidos, nombres, anio, grado, seccion, promedio_final, situacion, datos_certificado)
+            VALUES (?, ?, ?, ?, '5.°', ?, ?, 'APROBADO', ?)
+            ON DUPLICATE KEY UPDATE
+              apellidos = VALUES(apellidos),
+              nombres = VALUES(nombres),
+              seccion = VALUES(seccion),
+              promedio_final = VALUES(promedio_final),
+              situacion = VALUES(situacion),
+              datos_certificado = VALUES(datos_certificado)
+          `, [
+            student.dni,
+            student.apellidos,
+            student.nombres,
+            year.anio,
+            student.seccion_nombre || null,
+            average,
+            certificateData
+          ]);
+          graduated++;
+        } else {
+          const nextGrade = gradeNumber + 1;
+          const nextGradeId = numToId.get(nextGrade) || null;
+          await conn.query(
+            'UPDATE estudiantes SET grado = ?, grado_id = ? WHERE dni = ?',
+            [nextGrade, nextGradeId, student.dni]
+          );
+          promoted++;
+        }
+      } else {
+        repeated++;
+        if (courseResults.length > 0) {
+          const archiveData = JSON.stringify({ cursos: courseResults });
+          await conn.query(`
+            INSERT INTO boletas_anuales_archivadas
+              (estudiante_dni, periodo_escolar_id, anio, grado, seccion, promedio_final, promedio_minimo, datos_boleta)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE
+              grado = VALUES(grado),
+              seccion = VALUES(seccion),
+              promedio_final = VALUES(promedio_final),
+              promedio_minimo = VALUES(promedio_minimo),
+              datos_boleta = VALUES(datos_boleta)
+          `, [
+            student.dni,
+            id,
+            year.anio,
+            student.grado_nombre || `${gradeNumber}.°`,
+            student.seccion_nombre || null,
+            average,
+            minimum,
+            archiveData
+          ]);
+        }
+      }
+    }
+
+    await conn.query('UPDATE periodo_escolar SET cerrado = 1, activo = 0 WHERE id = ?', [id]);
+    await conn.commit();
+    return res.json({
+      ok: true,
+      promoted,
+      repeated,
+      graduated
+    });
+  } catch (e) {
+    await conn.rollback();
+    return res.status(500).json({ ok: false, error: e.message });
+  } finally {
+    conn.release();
+  }
+});
+
+app.get('/api/estudiantes-graduados', async (req, res) => {
+  try {
+    const [rows] = await pool.query(`
+      SELECT id, dni, apellidos, nombres, anio, grado, seccion,
+             promedio_final, situacion, datos_certificado, created_at
+      FROM estudiantes_graduados
+      ORDER BY anio DESC, apellidos, nombres
+    `);
+    const data = rows.map((row) => {
+      let datos = null;
+      try { datos = row.datos_certificado ? JSON.parse(row.datos_certificado) : null; } catch (_) {}
+      return { ...row, datos_certificado: undefined, datos };
+    });
+    return res.json({ ok: true, data });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.delete('/api/estudiantes-graduados/:id', async (req, res) => {
+  const id = Number(req.params.id || 0);
+  if (!id) return res.status(400).json({ ok: false, error: 'Falta el identificador del graduado' });
+  try {
+    const [result] = await pool.query('DELETE FROM estudiantes_graduados WHERE id = ?', [id]);
+    if (!result.affectedRows) return res.status(404).json({ ok: false, error: 'Graduado no existe' });
     return res.json({ ok: true });
   } catch (e) {
     return res.status(500).json({ ok: false, error: e.message });
@@ -1016,12 +1276,42 @@ app.get('/api/boleta-anual', async (req, res) => {
       JOIN cursos c ON c.id = ca.curso_id
       LEFT JOIN curso_competencia cc ON cc.id = ca.competencia_id
       LEFT JOIN curso_clasificacion ccl ON ccl.curso_id = c.id
+      LEFT JOIN boletas_anuales_archivadas baa
+        ON baa.estudiante_dni = an.estudiante_dni
+        AND baa.periodo_escolar_id = ca.periodo_escolar_id
       WHERE an.estudiante_dni = ? AND ca.tipo = 'anual'
+        AND baa.id IS NULL
       ORDER BY pe.anio, ca.grado_id,
                CASE WHEN ccl.tipo = 'competencia_transversal' THEN 1 ELSE 0 END,
                c.nombre, cc.orden, ca.id
     `, [String(req.auth.dni)]);
     return res.json({ ok: true, data: rows });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.get('/api/boleta-anual/archivos', async (req, res) => {
+  if (req.auth?.role !== 'alumno' || !req.auth.dni) {
+    return res.status(403).json({ ok: false, error: 'Los años archivados solo están disponibles para el estudiante autenticado' });
+  }
+  try {
+    const [rows] = await pool.query(`
+      SELECT id, anio, grado, seccion, promedio_final, promedio_minimo, datos_boleta, created_at
+      FROM boletas_anuales_archivadas
+      WHERE estudiante_dni = ?
+      ORDER BY anio DESC
+    `, [String(req.auth.dni)]);
+    const data = rows.map((row) => {
+      let datosBoleta;
+      try {
+        datosBoleta = JSON.parse(row.datos_boleta);
+      } catch {
+        throw new Error(`El archivo del año ${row.anio} tiene datos inválidos`);
+      }
+      return { ...row, datos_boleta: datosBoleta };
+    });
+    return res.json({ ok: true, data });
   } catch (e) {
     return res.status(500).json({ ok: false, error: e.message });
   }

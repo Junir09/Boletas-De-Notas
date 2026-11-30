@@ -25,6 +25,38 @@ CREATE TABLE IF NOT EXISTS `secciones` (
   UNIQUE KEY `uniq_secciones_nombre` (`nombre`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `estudiantes_graduados` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `dni` VARCHAR(20) NOT NULL,
+  `apellidos` VARCHAR(150) NOT NULL,
+  `nombres` VARCHAR(150) NOT NULL,
+  `anio` SMALLINT UNSIGNED NOT NULL,
+  `grado` VARCHAR(20) NOT NULL DEFAULT '5.°',
+  `seccion` VARCHAR(10) NULL,
+  `promedio_final` DECIMAL(5,2) NULL,
+  `situacion` VARCHAR(20) NOT NULL DEFAULT 'APROBADO',
+  `datos_certificado` MEDIUMTEXT NULL,
+  `created_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_graduado_anio_dni` (`anio`, `dni`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `boletas_anuales_archivadas` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `estudiante_dni` VARCHAR(20) NOT NULL,
+  `periodo_escolar_id` INT UNSIGNED NOT NULL,
+  `anio` SMALLINT UNSIGNED NOT NULL,
+  `grado` VARCHAR(20) NOT NULL,
+  `seccion` VARCHAR(20) NULL,
+  `promedio_final` DECIMAL(5,2) NULL,
+  `promedio_minimo` DECIMAL(5,2) NOT NULL,
+  `datos_boleta` MEDIUMTEXT NOT NULL,
+  `created_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_boleta_archivada_estudiante_periodo` (`estudiante_dni`, `periodo_escolar_id`),
+  KEY `idx_boleta_archivada_anio` (`anio`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Tabla: docente
 CREATE TABLE IF NOT EXISTS `docente` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,

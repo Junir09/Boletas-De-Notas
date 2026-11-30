@@ -577,6 +577,11 @@
   line-height: 1.5;
 }
 
+.configuracion-modal-card .configuracion-period-status-error {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
 .configuracion-modal-actions {
   display: flex;
   justify-content: center;

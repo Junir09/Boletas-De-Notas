@@ -11,6 +11,7 @@ require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const { pool } = require('./db');
 
 const app = express();
+app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(helmet());
 const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3000')

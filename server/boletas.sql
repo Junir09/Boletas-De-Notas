@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS `estudiantes` (
   `dni` VARCHAR(20) NOT NULL,
   `apellidos` VARCHAR(150) NOT NULL,
   `nombres` VARCHAR(150) NOT NULL,
+  `email` VARCHAR(254) NULL,
   `grado` TINYINT UNSIGNED NULL, -- Legacy
   `seccion` VARCHAR(10) NULL, -- Legacy
   `grado_id` INT UNSIGNED NULL,
@@ -84,6 +85,49 @@ CREATE TABLE IF NOT EXISTS `estudiantes` (
   KEY `idx_estudiantes_seccion_id` (`seccion_id`),
   CONSTRAINT `fk_est_grado` FOREIGN KEY (`grado_id`) REFERENCES `grados`(`id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `fk_est_seccion` FOREIGN KEY (`seccion_id`) REFERENCES `secciones`(`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `configuracion_correo` (
+  `id` TINYINT UNSIGNED NOT NULL,
+  `smtp_host` VARCHAR(255) NOT NULL,
+  `smtp_port` SMALLINT UNSIGNED NOT NULL,
+  `smtp_user` VARCHAR(255) NOT NULL,
+  `sender_email` VARCHAR(254) NOT NULL,
+  `sender_name` VARCHAR(150) NULL,
+  `password_encrypted` TEXT NOT NULL,
+  `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `codigos_acceso_estudiante` (
+  `dni` VARCHAR(20) NOT NULL,
+  `code_hash` CHAR(64) NOT NULL,
+  `expires_at` DATETIME NOT NULL,
+  `attempts` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  `requested_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`dni`),
+  KEY `idx_codigo_estudiante_expiracion` (`expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `codigos_registro_estudiante` (
+  `dni` VARCHAR(20) NOT NULL,
+  `code_hash` CHAR(64) NOT NULL,
+  `expires_at` DATETIME NULL DEFAULT NULL,
+  `attempts` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`dni`),
+  KEY `idx_codigo_registro_expiracion` (`expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `codigos_verificacion_registro_estudiante` (
+  `dni` VARCHAR(20) NOT NULL,
+  `email` VARCHAR(254) NOT NULL,
+  `code_hash` CHAR(64) NOT NULL,
+  `expires_at` DATETIME NOT NULL,
+  `attempts` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  `requested_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`dni`),
+  KEY `idx_verificacion_registro_expiracion` (`expires_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Tabla: cursos

@@ -124,6 +124,13 @@
   transform: translateY(-1px);
 }
 
+.boletas-view .boletas-button:focus-visible,
+.boletas-view .boletas-download-row:focus-visible,
+.boletas-view .boletas-archive-courses summary:focus-visible {
+  outline: 3px solid rgba(56, 103, 232, 0.45);
+  outline-offset: 3px;
+}
+
 .boletas-button:disabled,
 .boletas-download-row:disabled {
   cursor: not-allowed;
@@ -153,14 +160,14 @@
   background: #f7f9ff;
 }
 
-.boletas-status {
-  margin: 14px 0 0 !important;
+.boletas-view .boletas-status {
+  margin: 14px 0 0;
   padding: 11px 14px;
   border: 1px solid #f1d59d;
   border-radius: 10px;
-  color: #795b19 !important;
+  color: #795b19;
   background: #fff9e9;
-  font-size: 0.82rem !important;
+  font-size: 0.82rem;
 }
 
 .boletas-card {
@@ -188,10 +195,10 @@
   font-weight: 650;
 }
 
-.boletas-card-header p {
-  margin: 0 !important;
-  color: #8a96a9 !important;
-  font-size: 0.74rem !important;
+.boletas-view .boletas-card-header p {
+  margin: 0;
+  color: #8a96a9;
+  font-size: 0.74rem;
 }
 
 .boletas-table-filters {
@@ -277,8 +284,8 @@
   background: #f9fbff;
 }
 
-.boletas-activity-name {
-  color: #263650 !important;
+.boletas-table tbody td.boletas-activity-name {
+  color: #263650;
   font-weight: 550;
 }
 
@@ -330,9 +337,9 @@
   font-weight: 550;
 }
 
-.boletas-action-heading,
-.boletas-action-cell {
-  text-align: right !important;
+.boletas-table thead th.boletas-action-heading,
+.boletas-table tbody td.boletas-action-cell {
+  text-align: right;
 }
 
 .boletas-download-row {
@@ -366,7 +373,6 @@
 }
 
 .boletas-archive-courses {
-  position: relative;
   color: #4662a1;
   font-size: 0.72rem;
   font-weight: 600;
@@ -377,16 +383,13 @@
   cursor: pointer;
 }
 
-.boletas-archive-courses > div {
-  position: absolute;
-  z-index: 2;
-  top: calc(100% + 6px);
-  right: 0;
+.boletas-archive-courses[open] > div {
   display: flex;
   min-width: 190px;
   max-height: 220px;
   flex-direction: column;
   gap: 5px;
+  margin-top: 6px;
   padding: 8px;
   overflow-y: auto;
   border: 1px solid #dfe6f2;
@@ -400,9 +403,9 @@
   justify-content: flex-start;
 }
 
-.boletas-empty-state {
-  padding: 38px 18px !important;
-  color: #8793a7 !important;
+.boletas-table tbody td.boletas-empty-state {
+  padding: 38px 18px;
+  color: #8793a7;
   text-align: center;
 }
 

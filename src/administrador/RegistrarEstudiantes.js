@@ -12,13 +12,14 @@ function RegistrarEstudiantes() {
   const [modal, setModal] = useState({ visible: false, type: 'success', message: '' });
   const [dni, setDni] = useState('');
   const [apellidosNombres, setApellidosNombres] = useState('');
+  const [email, setEmail] = useState('');
   const [grado, setGrado] = useState('');
   const [seccion, setSeccion] = useState('');
 
   const closeModal = () => setModal({ visible: false, type: 'success', message: '' });
 
   const downloadTemplate = () => {
-    const header = ['DNI', 'Apellidos y nombres', 'Grado', 'Sección'];
+    const header = ['DNI', 'Apellidos y nombres', 'Correo electrónico (opcional)', 'Grado', 'Sección'];
     const worksheet = XLSX.utils.aoa_to_sheet([header]);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Estudiantes');
@@ -71,9 +72,10 @@ function RegistrarEstudiantes() {
         const nIdx = headers.indexOf('nombres');
         const gIdx = headers.findIndex(h => h.includes('grado'));
         const sIdx = headers.findIndex(h => h.includes('seccion') || h.includes('sección'));
+        const emailIdx = headers.findIndex(h => h.includes('correo') || h.includes('email'));
 
         const parsed = rowsData.map(arr => {
-          let dni, apellidos, nombres, grado, seccion;
+          let dni, apellidos, nombres, emailAddress, grado, seccion;
           
           if (dniIdx !== -1) {
              dni = String(arr[dniIdx] || '').trim();
@@ -86,6 +88,7 @@ function RegistrarEstudiantes() {
                  apellidos = String(arr[aIdx] || '').trim();
                  nombres = String(arr[nIdx] || '').trim();
              }
+             emailAddress = emailIdx !== -1 ? String(arr[emailIdx] || '').trim() : '';
              grado = gIdx !== -1 ? String(arr[gIdx] || '').trim() : '';
              seccion = sIdx !== -1 ? String(arr[sIdx] || '').trim() : '';
           } else {
@@ -99,6 +102,7 @@ function RegistrarEstudiantes() {
                  nombres = parts.nombres;
                  grado = String(arr[2] || '').trim();
                  seccion = String(arr[3] || '').trim();
+                 emailAddress = String(arr[4] || '').trim();
              } else if (arr.length === 3) {
                  // DNI, Apellidos, Nombres (Legacy)
                  apellidos = String(arr[1] || '').trim();
@@ -111,7 +115,7 @@ function RegistrarEstudiantes() {
              }
           }
 
-          return { dni, apellidos, nombres, grado, seccion };
+          return { dni, apellidos, nombres, email: emailAddress, grado, seccion };
         }).filter(x => x.dni && x.apellidos && x.nombres);
         
         setRows(parsed);
@@ -153,8 +157,9 @@ function RegistrarEstudiantes() {
     const d = String(dni || '').trim();
     const full = String(apellidosNombres || '').trim();
     setError('');
-    if (!d || !full) { setError('Completa DNI y Apellidos y nombres'); return; }
+    if (!d || !full) { setError('Completa DNI, Apellidos y nombres'); return; }
     if (!/^\d{8,}$/.test(d)) { setError('DNI debe tener al menos 8 dígitos'); return; }
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setError('Ingresa un correo electrónico válido'); return; }
     const { apellidos: a, nombres: n } = splitFullName(full);
     if (!a || !n) { setError('Ingresa Apellidos y nombres válidos'); return; }
     try {
@@ -165,6 +170,7 @@ function RegistrarEstudiantes() {
           dni: d, 
           apellidos: a, 
           nombres: n,
+          email: email.trim().toLowerCase(),
           grado: grado.trim(),
           seccion: seccion.trim()
         })
@@ -173,8 +179,14 @@ function RegistrarEstudiantes() {
       if (!resp.ok || !json.ok) {
         setError(json.error || 'Error al crear estudiante');
       } else {
-        setModal({ visible: true, type: 'success', message: 'Estudiante creado' });
-        setDni(''); setApellidosNombres(''); setGrado(''); setSeccion('');
+        setModal({
+          visible: true,
+          type: 'success',
+          message: email.trim()
+            ? 'Estudiante creado'
+            : 'Estudiante creado. En Lista de estudiantes, genera su código institucional para que registre su correo.'
+        });
+        setDni(''); setApellidosNombres(''); setEmail(''); setGrado(''); setSeccion('');
         
       }
     } catch (e) {
@@ -185,10 +197,11 @@ function RegistrarEstudiantes() {
   const exportXLSX = async () => {
     try {
       const doExportXlsx = (list) => {
-        const header = [['DNI','Apellidos y nombres', 'Grado', 'Sección']];
+        const header = [['DNI','Apellidos y nombres', 'Correo electrónico (opcional)', 'Grado', 'Sección']];
         const data = list.map(r => [
           r.dni, 
           `${r.apellidos} ${r.nombres}`.trim(),
+          r.email || '',
           r.grado ? (String(r.grado).includes('°') ? r.grado : `${r.grado}°`) : '',
           r.seccion || ''
         ]);
@@ -198,6 +211,7 @@ function RegistrarEstudiantes() {
         ws['!cols'] = [
           { wch: Math.max(8, maxDni) },
           { wch: Math.min(60, Math.max(15, maxFull)) },
+          { wch: 32 },
           { wch: 8 },
           { wch: 8 }
         ];
@@ -219,7 +233,7 @@ function RegistrarEstudiantes() {
     } catch (err) {
       console.error(err);
       try {
-        const header = [['DNI','Apellidos y nombres', 'Grado', 'Sección']];
+        const header = [['DNI','Apellidos y nombres', 'Correo electrónico (opcional)', 'Grado', 'Sección']];
         const ws = XLSX.utils.aoa_to_sheet(header);
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, 'Estudiantes');
@@ -262,6 +276,17 @@ function RegistrarEstudiantes() {
               value={apellidosNombres}
               onChange={(event) => setApellidosNombres(event.target.value)}
               placeholder="Nombre completo"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="student-email">Correo electrónico (opcional)</label>
+            <input
+              id="student-email"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="alumno@correo.com"
+              autoComplete="email"
             />
           </div>
           <div className="field">

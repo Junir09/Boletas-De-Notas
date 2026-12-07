@@ -27,6 +27,7 @@
 
 .graduados-table {
   width: 100%;
+  min-width: 760px;
   border-collapse: collapse;
 }
 
@@ -68,6 +69,17 @@
   cursor: pointer;
 }
 
+.graduados-actions button:hover {
+  border-color: #cbd8ef;
+  color: #35549a;
+  background: #f5f8ff;
+}
+
+.graduados-actions button:focus-visible {
+  outline: 3px solid rgba(66, 99, 174, 0.35);
+  outline-offset: 2px;
+}
+
 .graduados-actions .graduados-delete {
   width: 34px;
   justify-content: center;
@@ -77,15 +89,21 @@
   border-color: #f0d7da;
 }
 
-.graduados-empty {
-  display: table-cell;
-  padding: 34px 14px !important;
+.graduados-actions .graduados-delete:hover {
+  border-color: #e8bbc0;
+  color: #923d47;
+  background: #ffebed;
+}
+
+.graduados-table td.graduados-empty {
+  padding: 34px 14px;
   color: #8793a7;
   text-align: center;
 }
 
 .graduados-status,
 .graduados-error {
+  margin: 12px 0;
   padding: 10px 12px;
   border-radius: 8px;
   font-size: 0.8rem;

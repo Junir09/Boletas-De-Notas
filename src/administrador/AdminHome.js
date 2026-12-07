@@ -9,10 +9,23 @@ import ConfiguracionSistema from './ConfiguracionSistema';
 import Cursos from './Cursos';
 import AsignarGrados from './AsignarGrados';
 import Graduados from './Graduados';
-import { api } from '../api';
+import { api, clearAuthSession } from '../api';
 import logoDefault from '../assets/images/logo.png';
 import '../assets/css/admin/sidebar.css';
 import '../assets/css/admin/inicio.css';
+import { useUrlView } from '../useUrlView';
+
+const ADMIN_VIEWS = [
+  'inicio',
+  'registrar_estudiantes',
+  'registrar_docentes',
+  'lista_estudiantes',
+  'lista_docentes',
+  'asignar_grados',
+  'cursos',
+  'config',
+  'graduados'
+];
 
 const ACCESOS_RAPIDOS = [
   {
@@ -58,7 +71,7 @@ const normalizarNombreInstitucion = (nombre) => String(nombre || '')
   .replace(/^instituto\s+de\s+educaci[oó]n\b/i, 'Instituto de Educación');
 
 function AdminHome() {
-  const [vista, setVista] = useState('inicio');
+  const [vista, ir] = useUrlView(ADMIN_VIEWS, 'inicio');
   const [institucion, setInstitucion] = useState({
     nombre: 'Instituto de Educación',
     logo: logoDefault
@@ -70,8 +83,6 @@ function AdminHome() {
     anio: null
   });
   const [errorMetricas, setErrorMetricas] = useState('');
-
-  const ir = (v) => setVista(v);
 
   useEffect(() => {
     try {
@@ -111,9 +122,8 @@ function AdminHome() {
   }, [vista]);
 
   const cerrarSesion = () => {
-    localStorage.removeItem('authToken');
-    localStorage.removeItem('dni');
-    window.location.href = '/acceso';
+    clearAuthSession();
+    window.location.href = '/';
   };
   return (
     <div className="admin-layout">
@@ -235,10 +245,10 @@ function AdminHome() {
         {vista === 'registrar_estudiantes' && <RegistrarEstudiantes />}
         {vista === 'registrar_docentes' && <RegistrarDocentes />}
         {vista === 'lista_estudiantes' && (
-          <ListaEstudiantes onRegister={() => setVista('registrar_estudiantes')} />
+          <ListaEstudiantes onRegister={() => ir('registrar_estudiantes')} />
         )}
         {vista === 'lista_docentes' && (
-          <ListaDocentes onRegister={() => setVista('registrar_docentes')} />
+          <ListaDocentes onRegister={() => ir('registrar_docentes')} />
         )}
         {vista === 'config' && <ConfiguracionSistema />}
         {vista === 'cursos' && <Cursos />}

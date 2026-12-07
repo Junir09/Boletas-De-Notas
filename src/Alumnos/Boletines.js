@@ -53,6 +53,29 @@ const obtenerAnioEscolarActivo = async () => {
   return Number(result.data?.anio) || new Date().getFullYear();
 };
 
+const obtenerCursosAprobadosAnteriores = async (cursoId) => {
+  const query = cursoId ? `?curso_id=${encodeURIComponent(cursoId)}` : '';
+  const response = await fetch(api(`/api/boleta-anual/cursos-aprobados${query}`));
+  const result = await response.json();
+  if (!response.ok || !result.ok || !Array.isArray(result.data)) {
+    throw new Error(result.error || 'No se pudieron cargar los cursos aprobados de años anteriores.');
+  }
+  return result.data;
+};
+
+const obtenerNotaDelEstudiante = async (actividadId, dni) => {
+  const response = await fetch(api(`/api/actividad-notas?actividad_id=${actividadId}`));
+  const result = await response.json();
+  if (!response.ok || !result.ok || !Array.isArray(result.data)) {
+    throw new Error(result.error || 'No se pudo cargar una calificación del curso.');
+  }
+  const row = result.data.find((item) => String(item.estudiante_dni) === String(dni));
+  if (!row || row.nota == null) return null;
+  const nota = redondearNota(Number(row.nota));
+  if (!Number.isFinite(nota)) throw new Error('Una calificación del curso no tiene un valor válido.');
+  return nota;
+};
+
 export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }) {
   const [actividades, setActividades] = useState([]);
   const [notas, setNotas] = useState({});
@@ -72,7 +95,10 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
     filas,
     estadosFinales,
     nombreArchivo,
-    gradeColumns = [1, 2, 3, 4, 5]
+    gradeColumns = [1, 2, 3, 4, 5],
+    columnasTabla,
+    anchosColumnasTabla = [],
+    alineacionesTabla = []
   }) => {
     const config = JSON.parse(localStorage.getItem('config') || '{}');
     const nombreInstitucion = String(config.institutionName || 'Institución Educativa');
@@ -138,69 +164,78 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
     doc.text(doc.splitTextToSize(intro, W - 72), 36, 86);
 
     const metadataStyles = { fillColor: [241, 243, 245], fontStyle: 'bold', textColor: [44, 54, 64] };
-    const filasPorSeccion = new Map();
-    filas.forEach((row) => {
-      const seccion = row.seccion || 'ÁREAS CURRICULARES';
-      if (!filasPorSeccion.has(seccion)) filasPorSeccion.set(seccion, []);
-      filasPorSeccion.get(seccion).push(row);
-    });
     const courseRows = [];
-    filasPorSeccion.forEach((seccionRows, seccion) => {
-      const cursosAgrupados = new Map();
-      seccionRows.forEach((row) => {
-        let curso = String(row.curso || '').trim();
-        let competencia = String(row.competencia || '').trim();
-        if (!curso) {
-          const partes = String(row.nombre || '').split(/\s+—\s+/);
-          curso = partes.length > 1 ? partes[0].trim() : 'Curso';
-          competencia = partes.length > 1 ? partes.slice(1).join(' — ').trim() : String(row.nombre || '').trim();
-        }
-        curso = mostrarNombreCurso(curso);
-        if (!cursosAgrupados.has(curso)) cursosAgrupados.set(curso, []);
-        cursosAgrupados.get(curso).push({ row, competencia });
+    const tablaPersonalizada = Array.isArray(columnasTabla) && columnasTabla.length > 0;
+    if (!tablaPersonalizada) {
+      const filasPorSeccion = new Map();
+      filas.forEach((row) => {
+        const seccion = row.seccion || 'ÁREAS CURRICULARES';
+        if (!filasPorSeccion.has(seccion)) filasPorSeccion.set(seccion, []);
+        filasPorSeccion.get(seccion).push(row);
       });
+      filasPorSeccion.forEach((seccionRows, seccion) => {
+        const cursosAgrupados = new Map();
+        seccionRows.forEach((row) => {
+          let curso = String(row.curso || '').trim();
+          let competencia = String(row.competencia || '').trim();
+          if (!curso) {
+            const partes = String(row.nombre || '').split(/\s+—\s+/);
+            curso = partes.length > 1 ? partes[0].trim() : 'Curso';
+            competencia = partes.length > 1 ? partes.slice(1).join(' — ').trim() : String(row.nombre || '').trim();
+          }
+          curso = mostrarNombreCurso(curso);
+          if (!cursosAgrupados.has(curso)) cursosAgrupados.set(curso, []);
+          cursosAgrupados.get(curso).push({ row, competencia });
+        });
 
-      let primeraFilaSeccion = true;
-      cursosAgrupados.forEach((competencias, curso) => {
-        competencias.forEach(({ row, competencia }, competenciaIndex) => {
-          const cells = [];
-          if (primeraFilaSeccion) {
-            cells.push({
-              content: seccion.replace(/\s+/g, '\n'),
-              rowSpan: seccionRows.length,
-              styles: { fillColor: [232, 236, 239], fontStyle: 'bold', textColor: [44, 54, 64], valign: 'middle', halign: 'center' }
-            });
-            primeraFilaSeccion = false;
-          } else {
-            cells.push('');
-          }
-          if (competenciaIndex === 0) {
-            cells.push({
-              content: curso,
-              rowSpan: competencias.length,
-              styles: { fontStyle: 'bold', valign: 'middle', halign: 'center', fillColor: [246, 248, 251] }
-            });
-          } else {
-            cells.push('');
-          }
-          cells.push(competencia || 'Sin competencia registrada');
-          cells.push(...gradeColumnsPdf.map((grade) => row.calificaciones[grade] || '—'));
-          courseRows.push(cells);
+        let primeraFilaSeccion = true;
+        cursosAgrupados.forEach((competencias, curso) => {
+          competencias.forEach(({ row, competencia }, competenciaIndex) => {
+            const cells = [];
+            if (primeraFilaSeccion) {
+              cells.push({
+                content: seccion.replace(/\s+/g, '\n'),
+                rowSpan: seccionRows.length,
+                styles: { fillColor: [232, 236, 239], fontStyle: 'bold', textColor: [44, 54, 64], valign: 'middle', halign: 'center' }
+              });
+              primeraFilaSeccion = false;
+            } else {
+              cells.push('');
+            }
+            if (competenciaIndex === 0) {
+              cells.push({
+                content: curso,
+                rowSpan: competencias.length,
+                styles: { fontStyle: 'bold', valign: 'middle', halign: 'center', fillColor: [246, 248, 251] }
+              });
+            } else {
+              cells.push('');
+            }
+            cells.push(competencia || 'Sin competencia registrada');
+            cells.push(...gradeColumnsPdf.map((grade) => row.calificaciones[grade] || '—'));
+            courseRows.push(cells);
+          });
         });
       });
-    });
-    const tableBody = [
-      [
-        { content: 'AÑO LECTIVO', colSpan: 3, styles: metadataStyles },
-        ...gradeColumnsPdf.map((grade) => String(aniosPorGrado[grade] || '—'))
-      ],
-      [
-        { content: 'CÓDIGO MODULAR DE LA IE', colSpan: 3, styles: metadataStyles },
-        { content: codigoModular, colSpan: gradeColumnsPdf.length, styles: { halign: 'center' } }
-      ],
-      ...courseRows
-    ];
-    if (estadosFinales) {
+    }
+    const tableBody = tablaPersonalizada
+      ? filas.map((row) => (
+        row.groupLabel
+          ? [{ content: row.groupLabel, colSpan: columnasTabla.length, styles: metadataStyles }]
+          : row.cells
+      ))
+      : [
+        [
+          { content: 'AÑO LECTIVO', colSpan: 3, styles: metadataStyles },
+          ...gradeColumnsPdf.map((grade) => String(aniosPorGrado[grade] || '—'))
+        ],
+        [
+          { content: 'CÓDIGO MODULAR DE LA IE', colSpan: 3, styles: metadataStyles },
+          { content: codigoModular, colSpan: gradeColumnsPdf.length, styles: { halign: 'center' } }
+        ],
+        ...courseRows
+      ];
+    if (!tablaPersonalizada && estadosFinales) {
       tableBody.push([
         { content: 'SITUACIÓN FINAL', colSpan: 3, styles: { fontStyle: 'bold', fillColor: [241, 243, 245] } },
         ...estadosFinales.filter((_, index) => gradeColumnsPdf.includes(index + 1)).map((status) => ({ content: status, styles: { fontStyle: 'bold', fillColor: [241, 243, 245] } }))
@@ -208,7 +243,7 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
     }
 
     autoTable(doc, {
-      head: [[
+      head: [tablaPersonalizada ? columnasTabla : [
         'SECCIÓN',
         'ÁREA / CURSO',
         'COMPETENCIA',
@@ -217,7 +252,7 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
       body: tableBody,
       startY: 112,
       margin: { left: 30, right: 30, top: 112, bottom: 115 },
-      tableWidth: W - 60,
+      tableWidth: tablaPersonalizada ? 'auto' : W - 60,
       theme: 'plain',
       styles: {
         font: 'helvetica',
@@ -230,12 +265,17 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
         halign: 'center'
       },
       headStyles: { fillColor: [222, 227, 231], textColor: [35, 40, 45], fontStyle: 'bold' },
-      columnStyles: {
-        0: { cellWidth: 76, halign: 'center' },
-        1: { cellWidth: 170, halign: 'center' },
-        2: { cellWidth: W - 60 - 76 - 170 - gradeColumnsPdf.length * 92, halign: 'left' },
-        ...Object.fromEntries(gradeColumnsPdf.map((_, index) => [index + 3, { cellWidth: 92 }]))
-      },
+      columnStyles: tablaPersonalizada
+        ? Object.fromEntries(columnasTabla.map((_, index) => [index, {
+          cellWidth: anchosColumnasTabla[index],
+          halign: alineacionesTabla[index] || 'left'
+        }]))
+        : {
+          0: { cellWidth: 76, halign: 'center' },
+          1: { cellWidth: 170, halign: 'center' },
+          2: { cellWidth: W - 60 - 76 - 170 - gradeColumnsPdf.length * 92, halign: 'left' },
+          ...Object.fromEntries(gradeColumnsPdf.map((_, index) => [index + 3, { cellWidth: 92 }]))
+        },
       showHead: 'everyPage',
       willDrawPage: (data) => {
         if (data.pageNumber > 1) dibujarMarcaAgua();
@@ -445,62 +485,119 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
     }
   };
 
-  const exportPDFCurso = async () => {
+  const exportPDFPromedioCurso = async () => {
     if (!alumno || !cursoSel) return;
     setBoletaStatus('');
     setLoading(true);
     try {
+      const [anioActivo, historialAprobado] = await Promise.all([
+        obtenerAnioEscolarActivo(),
+        obtenerCursosAprobadosAnteriores()
+      ]);
       const cursoObj = cursos.find(c => c.id === cursoSel) || {};
       const cursoNom = mostrarNombreCurso(cursoObj.nombre);
-      const grade = obtenerNumeroGrado(alumno.grado);
-      const aniosActividades = actividades
-        .map((activity) => Number(activity.anio))
-        .filter(Number.isFinite);
-      const anioReporte = aniosActividades.length
-        ? Math.max(...aniosActividades)
-        : await obtenerAnioEscolarActivo();
-      const grupos = new Map();
+      const currentCompetencies = new Map();
       for (const activity of actividades) {
-        const key = [
-          activity.competencia_nombre || 'Sin competencia',
-          activity.tipo || 'actividad',
-          activity.tipo === 'actividad' ? Number(activity.bimestre) || 0 : ''
-        ].join('|');
-        if (!grupos.has(key)) grupos.set(key, { activity, notasCompetencia: [] });
-        const nota = await obtenerNotaActual(activity.id);
-        if (nota != null) grupos.get(key).notasCompetencia.push(nota);
+        if (activity.tipo !== 'bimestre' && activity.tipo !== 'anual') continue;
+        const key = String(activity.competencia_id || activity.competencia_nombre || 'sin-competencia');
+        if (!currentCompetencies.has(key)) {
+          currentCompetencies.set(key, {
+            nombre: activity.competencia_nombre || 'Promedio del área',
+            anuales: [],
+            bimestres: new Map()
+          });
+        }
+        const nota = await obtenerNotaDelEstudiante(activity.id, alumno.dni);
+        const competence = currentCompetencies.get(key);
+        if (nota == null) continue;
+        if (activity.tipo === 'anual') competence.anuales.push(nota);
+        if (activity.tipo === 'bimestre' && Number(activity.bimestre) >= 1 && Number(activity.bimestre) <= 4) {
+          const bimestre = Number(activity.bimestre);
+          if (!competence.bimestres.has(bimestre)) competence.bimestres.set(bimestre, []);
+          competence.bimestres.get(bimestre).push(nota);
+        }
       }
-      const filasCurso = [...grupos.values()].map(({ activity, notasCompetencia }) => {
-        const competencia = String(activity.competencia_nombre || '').trim();
-        const ordinal = Number(activity.bimestre) >= 1 && Number(activity.bimestre) <= 4
-          ? ['I', 'II', 'III', 'IV'][Number(activity.bimestre) - 1]
-          : '';
-        const periodo = activity.tipo === 'anual'
-          ? 'Promedio anual'
-          : activity.tipo === 'bimestre'
-            ? `Promedio del ${ordinal || '—'} bimestre`
-            : `${ordinal ? `${ordinal} bimestre` : 'Sin bimestre'}${activity.nombre ? ` · ${activity.nombre}` : ''}`;
-        const nota = notasCompetencia.length
-          ? redondearNota(notasCompetencia.reduce((total, value) => total + value, 0) / notasCompetencia.length)
-          : null;
-        return {
-          nombre: competencia ? `${competencia} · ${periodo}` : periodo,
-          curso: cursoNom,
-          competencia: competencia ? `${competencia} · ${periodo}` : periodo,
-          seccion: obtenerSeccionCurso(cursoObj.clasificacion),
-          calificaciones: grade ? { [grade]: nota == null ? '—' : String(nota) } : {}
-        };
+
+      if (!currentCompetencies.size) {
+        const response = await fetch(api(`/api/cursos/${cursoSel}/competencias`));
+        const result = await response.json();
+        if (!response.ok || !result.ok || !Array.isArray(result.data)) {
+          throw new Error(result.error || 'No se pudieron cargar las competencias del curso.');
+        }
+        result.data.forEach((competence) => {
+          currentCompetencies.set(String(competence.id), {
+            nombre: competence.nombre || 'Promedio del área',
+            anuales: [],
+            bimestres: new Map()
+          });
+        });
+      }
+
+      const filasPorAnio = new Map();
+      const agregarFilaPorAnio = (anio, cells) => {
+        const key = String(anio);
+        if (!filasPorAnio.has(key)) filasPorAnio.set(key, []);
+        filasPorAnio.get(key).push({ cells });
+      };
+      const cursosHistoricos = historialAprobado
+        .filter((record) => (
+          Number(record.curso_id) === Number(cursoSel)
+          && Number(record.anio) < anioActivo
+        ))
+        .sort((a, b) => Number(a.anio) - Number(b.anio));
+      cursosHistoricos.forEach((record) => {
+        (Array.isArray(record.competencias) ? record.competencias : []).forEach((competence) => {
+          const bimestres = [1, 2, 3, 4].map((period) => {
+            const note = competence.bimestres?.[period] ?? competence.bimestres?.[String(period)];
+            return note == null ? '—' : String(redondearNota(note));
+          });
+          agregarFilaPorAnio(record.anio, [
+            mostrarNombreCurso(record.curso),
+            competence.competencia || 'Promedio del área',
+            ...bimestres,
+            String(redondearNota(competence.nota))
+          ]);
+        });
       });
-      const registroTransversal = cursoObj.clasificacion === 'competencia_transversal'
-        ? ' Las competencias transversales las registra el docente tutor por periodo académico.'
-        : '';
+
+      currentCompetencies.forEach((competence) => {
+        const bimestres = [1, 2, 3, 4].map((period) => {
+          const notes = competence.bimestres.get(period) || [];
+          return notes.length
+            ? redondearNota(notes.reduce((total, note) => total + note, 0) / notes.length)
+            : null;
+        });
+        const promedioAnual = competence.anuales.length
+          ? redondearNota(competence.anuales.reduce((total, note) => total + note, 0) / competence.anuales.length)
+          : null;
+        const bimestresConNota = bimestres.filter((note) => note != null);
+        const promedio = promedioAnual != null
+          ? promedioAnual
+          : bimestresConNota.length
+            ? redondearNota(bimestresConNota.reduce((total, note) => total + note, 0) / bimestresConNota.length)
+            : null;
+        agregarFilaPorAnio(anioActivo, [
+          cursoNom,
+          competence.nombre,
+          ...bimestres.map((note) => note == null ? '—' : String(note)),
+          promedio == null ? '—' : String(promedio)
+        ]);
+      });
+
+      const filas = [...filasPorAnio.entries()]
+        .sort(([a], [b]) => Number(a) - Number(b))
+        .flatMap(([anio, rows]) => [
+          { groupLabel: `AÑO LECTIVO ${anio}${Number(anio) === anioActivo ? ' · ACTUAL' : ' · APROBADO'}` },
+          ...rows
+        ]);
       await descargarPDFFormal({
-        titulo: 'BOLETA POR CURSO',
-        intro: `Registro de actividades y promedios de ${cursoNom} para ${alumno.apellidos} ${alumno.nombres}, DNI N.° ${alumno.dni}.${registroTransversal} Escala vigesimal: 0–20.`,
-        aniosPorGrado: grade ? { [grade]: String(anioReporte) } : {},
-        filas: filasCurso,
-        nombreArchivo: `boleta_curso_${alumno.dni}_${cursoSel}.pdf`,
-        gradeColumns: grade ? [grade] : []
+        titulo: 'PROMEDIO POR CURSO',
+        intro: `Promedios bimestrales de ${cursoNom} por competencia para ${alumno.apellidos} ${alumno.nombres}, DNI N.° ${alumno.dni}. Incluye el año actual y los años anteriores aprobados.`,
+        filas,
+        nombreArchivo: `promedio_por_curso_${alumno.dni}_${cursoSel}.pdf`,
+        columnasTabla: ['Área / Curso', 'Competencia', 'I Bimestre', 'II Bimestre', 'III Bimestre', 'IV Bimestre', 'Promedio'],
+        anchosColumnasTabla: [135, 200, 70, 70, 70, 70, 80],
+        alineacionesTabla: ['left', 'left', 'center', 'center', 'center', 'center', 'center']
       });
     } catch (error) {
       setBoletaStatus(error.message || 'No se pudo generar la boleta del curso.');
@@ -664,37 +761,35 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
     setLoading(true);
     setBoletaStatus('');
     try {
-      const grado = obtenerNumeroGrado(archive.grado);
       const cursosArchivados = Array.isArray(archive.datos_boleta?.cursos)
         ? archive.datos_boleta.cursos
         : [];
       const filas = cursosArchivados.flatMap((curso) => {
         const competencias = Array.isArray(curso.competencias) && curso.competencias.length
           ? curso.competencias
-          : [{ competencia: 'Promedio del área', nota: curso.nota }];
-        return competencias.map((competencia) => {
-          const nota = competencia.nota == null ? null : redondearNota(competencia.nota);
-          const nombreCompetencia = String(competencia.competencia || 'Promedio del área');
-          return {
-            nombre: `${curso.curso} — ${nombreCompetencia}`,
-            curso: mostrarNombreCurso(curso.curso),
-            competencia: nombreCompetencia,
-            seccion: obtenerSeccionCurso(curso.clasificacion),
-            calificaciones: grado ? { [grado]: nota == null ? '—' : String(nota) } : {}
-          };
-        });
+          : [{ competencia: 'Promedio del área', bimestres: {} }];
+        return competencias.map((competencia) => ({
+          cells: [
+            mostrarNombreCurso(curso.curso),
+            String(competencia.competencia || 'Promedio del área'),
+            ...[1, 2, 3, 4].map((periodo) => {
+              const nota = competencia.bimestres?.[periodo] ?? competencia.bimestres?.[String(periodo)];
+              return nota == null ? '—' : String(redondearNota(nota));
+            })
+          ]
+        }));
       });
       if (!filas.length) throw new Error('El año archivado no contiene calificaciones para generar el PDF.');
 
       const nombreAlumno = `${alumno.apellidos || ''} ${alumno.nombres || ''}`.trim();
       await descargarPDFFormal({
-        titulo: `AÑOS ARCHIVADOS · RESUMEN DE CURSOS · ${archive.anio}`,
+        titulo: 'BOLETA BIMESTRAL DESAPROBATORIA',
         intro: `AÑO ARCHIVADO · DESAPROBADO. Registro histórico de ${nombreAlumno}, DNI N.° ${alumno.dni || '—'}, correspondiente al ${archive.grado}${archive.seccion ? `, sección ${archive.seccion}` : ''} en el año ${archive.anio}.`,
-        aniosPorGrado: grado ? { [grado]: String(archive.anio) } : {},
         filas,
-        estadosFinales: grado ? [1, 2, 3, 4, 5].map((item) => item === grado ? 'DESAPROBADO' : '—') : undefined,
-        nombreArchivo: `boleta_anual_archivada_${alumno.dni || 'estudiante'}_${archive.anio}.pdf`,
-        gradeColumns: grado ? [grado] : []
+        nombreArchivo: `boleta_bimestral_desaprobatoria_${alumno.dni || 'estudiante'}_${archive.anio}.pdf`,
+        columnasTabla: ['Curso', 'Competencia', 'I Bimestre', 'II Bimestre', 'III Bimestre', 'IV Bimestre'],
+        anchosColumnasTabla: [135, 200, 85, 85, 85, 85],
+        alineacionesTabla: ['left', 'left', 'center', 'center', 'center', 'center']
       });
     } catch (error) {
       setBoletaStatus(error.message || 'No se pudo generar la boleta archivada.');
@@ -708,51 +803,40 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
     setLoading(true);
     setBoletaStatus('');
     try {
-      const grado = obtenerNumeroGrado(archive.grado);
-      const competencias = Array.isArray(curso.competencias) && curso.competencias.length
-        ? curso.competencias
-        : [{ competencia: 'Promedio del área', nota: curso.nota }];
-      const filas = competencias.flatMap((competencia) => {
-        const nombreCompetencia = String(competencia.competencia || 'Promedio del área');
-        const bimestres = Object.entries(competencia.bimestres || {})
-          .sort(([a], [b]) => Number(a) - Number(b));
-        const rows = bimestres.map(([bimestre, rawNota]) => {
-          const ordinal = ['I', 'II', 'III', 'IV'][Number(bimestre) - 1] || bimestre;
-          const nota = rawNota == null ? null : redondearNota(rawNota);
-          const etiqueta = `${nombreCompetencia} · Promedio del ${ordinal} bimestre`;
-          return {
-            nombre: etiqueta,
-            curso: mostrarNombreCurso(curso.curso),
-            competencia: etiqueta,
-            seccion: obtenerSeccionCurso(curso.clasificacion),
-            calificaciones: grado ? { [grado]: nota == null ? '—' : String(nota) } : {}
-          };
-        });
-        if (competencia.promedio_anual != null || rows.length === 0) {
-          const nota = competencia.promedio_anual ?? competencia.nota;
-          const etiqueta = `${nombreCompetencia} · ${competencia.promedio_anual != null ? 'Promedio anual' : 'Promedio final del año'}`;
-          rows.push({
-            nombre: etiqueta,
-            curso: mostrarNombreCurso(curso.curso),
-            competencia: etiqueta,
-            seccion: obtenerSeccionCurso(curso.clasificacion),
-            calificaciones: grado ? { [grado]: nota == null ? '—' : String(redondearNota(nota)) } : {}
-          });
-        }
-        return rows;
-      });
-      if (!filas.length) throw new Error('El curso archivado no contiene calificaciones para generar el PDF.');
-
+      const params = new URLSearchParams();
+      if (curso.id) params.set('curso_id', String(curso.id));
+      else params.set('curso', String(curso.curso || ''));
+      const response = await fetch(api(`/api/boleta-anual/archivos/${archive.id}/actividades?${params}`));
+      const result = await response.json();
+      if (!response.ok || !result.ok || !Array.isArray(result.data?.actividades)) {
+        throw new Error(result.error || 'No se pudieron cargar las actividades del año archivado.');
+      }
       const nombreAlumno = `${alumno.apellidos || ''} ${alumno.nombres || ''}`.trim();
       const cursoNombre = mostrarNombreCurso(curso.curso);
+      const actividadesArchivadas = result.data.actividades;
+      const filas = actividadesArchivadas.map((activity) => ({
+        cells: [
+          cursoNombre,
+          activity.competencia || 'Sin competencia',
+          activity.nombre || 'Actividad',
+          Number(activity.bimestre) >= 1 && Number(activity.bimestre) <= 4
+            ? `${['I', 'II', 'III', 'IV'][Number(activity.bimestre) - 1]} Bimestre`
+            : 'Sin bimestre',
+          String(archive.anio),
+          activity.nota == null ? '—' : String(redondearNota(activity.nota))
+        ]
+      }));
+      if (!filas.length) {
+        filas.push({ cells: [cursoNombre, '—', 'No se registraron actividades', '—', String(archive.anio), '—'] });
+      }
       await descargarPDFFormal({
-        titulo: `CURSO ARCHIVADO · ${archive.anio}`,
-        intro: `Registro histórico de ${cursoNombre} para ${nombreAlumno}, DNI N.° ${alumno.dni || '—'}, correspondiente al ${archive.grado}${archive.seccion ? `, sección ${archive.seccion}` : ''} en el año ${archive.anio}.`,
-        aniosPorGrado: grado ? { [grado]: String(archive.anio) } : {},
+        titulo: 'CALIFICACIONES DE CURSOS',
+        intro: `Actividades y calificaciones individuales de ${cursoNombre} para ${nombreAlumno}, DNI N.° ${alumno.dni || '—'}, correspondientes al año desaprobado ${archive.anio}, ${archive.grado}${archive.seccion ? `, sección ${archive.seccion}` : ''}.`,
         filas,
-        estadosFinales: grado ? [1, 2, 3, 4, 5].map((item) => item === grado ? 'DESAPROBADO' : '—') : undefined,
-        nombreArchivo: `boleta_curso_archivada_${alumno.dni || 'estudiante'}_${archive.anio}_${curso.id || normalizarNombre(curso.curso).replace(/\s+/g, '_')}.pdf`,
-        gradeColumns: grado ? [grado] : []
+        nombreArchivo: `calificaciones_curso_desaprobado_${alumno.dni || 'estudiante'}_${archive.anio}_${curso.id || normalizarNombre(curso.curso).replace(/\s+/g, '_')}.pdf`,
+        columnasTabla: ['Área / Curso', 'Competencia', 'Actividad / Práctica', 'Bimestre', 'Año', 'Calificación'],
+        anchosColumnasTabla: [110, 150, 220, 75, 65, 75],
+        alineacionesTabla: ['left', 'left', 'left', 'center', 'center', 'center']
       });
     } catch (error) {
       setBoletaStatus(error.message || 'No se pudo generar la boleta archivada del curso.');
@@ -761,134 +845,88 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
     }
   };
 
-  const exportPDFTodosCursos = async () => {
-    if (!alumno || !Array.isArray(cursos) || cursos.length === 0) return;
+  const exportPDFCalificacionesCurso = async () => {
+    if (!alumno || !cursoSel) return;
     setBoletaStatus('');
     setLoading(true);
     try {
-      const anio = String(await obtenerAnioEscolarActivo());
+      const [anioActivo, historialAprobado] = await Promise.all([
+        obtenerAnioEscolarActivo(),
+        obtenerCursosAprobadosAnteriores(cursoSel)
+      ]);
+      const curso = cursos.find((item) => Number(item.id) === Number(cursoSel));
+      const cursoNombre = mostrarNombreCurso(curso?.nombre || 'Curso');
+      const filasPorAnio = new Map();
+      const agregarActividad = (anio, estado, celdas) => {
+        const key = String(anio);
+        if (!filasPorAnio.has(key)) filasPorAnio.set(key, { estado, filas: [] });
+        filasPorAnio.get(key).filas.push({ cells: celdas });
+      };
 
-      const summaryRows = [];
-      let anioReporte = anio;
-
-      // Iterar sobre todos los cursos para calcular promedios
-      for (const cursoObj of cursos) {
-        // Lógica para obtener gradoId y seccionId (reutilizada)
-        let gradoId = alumno.grado_id || 0;
-        let seccionId = (alumno.seccion_id != null ? alumno.seccion_id : null);
-        const norm = (s) => String(s || '').trim().toUpperCase();
-        
-        if (!gradoId) {
-          try {
-            const rG = await fetch(api('/api/grados'));
-            const jG = await rG.json();
-            const grados = (rG.ok && jG.ok && Array.isArray(jG.data)) ? jG.data : [];
-            const ordinalToNum = { 'PRIMERO':1,'SEGUNDO':2,'TERCERO':3,'CUARTO':4,'QUINTO':5,'SEXTO':6 };
-            const raw = norm(alumno.grado);
-            const m = raw.match(/\d+/);
-            const num = m ? Number(m[0]) : (ordinalToNum[raw] || 0);
-            if (num) {
-              const name1 = `${num}°`;
-              const g1 = (grados || []).find(g => norm(g.nombre) === norm(name1));
-              gradoId = g1 ? g1.id : ((grados || []).find(g => norm(g.nombre).includes(String(num)))?.id || 0);
-            } else {
-              gradoId = (grados || []).find(g => norm(g.nombre) === raw)?.id || 0;
-            }
-          } catch (_) {}
-        }
-        if (seccionId == null) {
-          try {
-            const rS = await fetch(api('/api/secciones'));
-            const jS = await rS.json();
-            const secciones = (rS.ok && jS.ok && Array.isArray(jS.data)) ? jS.data : [];
-            const rawS = norm(alumno.seccion);
-            if (rawS) {
-              const s = (secciones || []).find(x => norm(x.nombre) === rawS);
-              seccionId = s ? s.id : null;
-            }
-          } catch (_) {}
-        }
-
-        const qsActs = `?curso_id=${cursoObj.id}&grado_id=${gradoId}` + (seccionId ? `&seccion_id=${seccionId}` : '');
-        try {
-          const rB = await fetch(api(`/api/curso-actividades${qsActs}`));
-          const jB = await rB.json();
-          const listActs = (rB.ok && jB.ok && Array.isArray(jB.data)) ? jB.data : [];
-          const aniosCurso = listActs.map((activity) => Number(activity.anio)).filter(Number.isFinite);
-          if (aniosCurso.length) anioReporte = String(Math.max(...aniosCurso));
-          
-          const annualActivities = listActs.filter((activity) => activity.tipo === 'anual');
-          const bimestreActivities = listActs.filter((activity) => activity.tipo === 'bimestre');
-          const summaryGroups = annualActivities.length
-            ? annualActivities.map((activity) => ({ competencia: activity.competencia_nombre, annual: activity, periods: [activity] }))
-            : Array.from(bimestreActivities.reduce((groups, activity) => {
-              const key = String(activity.competencia_id || 'sin-competencia');
-              if (!groups.has(key)) groups.set(key, { competencia: activity.competencia_nombre, periods: [] });
-              groups.get(key).periods.push(activity);
-              return groups;
-            }, new Map()).values());
-
-          if (!summaryGroups.length) {
-            const rCompetencias = await fetch(api(`/api/cursos/${cursoObj.id}/competencias`));
-            const jCompetencias = await rCompetencias.json();
-            if (rCompetencias.ok && jCompetencias.ok && Array.isArray(jCompetencias.data)) {
-              summaryGroups.push(...jCompetencias.data.map((competency) => ({ competencia: competency.nombre, periods: [] })));
-            }
-          }
-          if (!summaryGroups.length) summaryGroups.push({ competencia: '-', periods: [] });
-
-          for (const group of summaryGroups) {
-            const periodValues = [];
-            for (const activity of group.periods) {
-              try {
-                const response = await fetch(api(`/api/actividad-notas?actividad_id=${activity.id}`));
-                const result = await response.json();
-                const raw = (response.ok && result.ok && Array.isArray(result.data))
-                  ? (result.data.find((row) => String(row.estudiante_dni) === String(alumno.dni))?.nota ?? null)
-                  : null;
-                const grade = raw != null ? Number(raw) : null;
-                periodValues.push(Number.isFinite(grade) ? redondearNota(grade) : null);
-              } catch (_) {}
-            }
-            const average = group.annual && periodValues.length === 1
-              ? periodValues[0]
-              : periodValues.length > 0
-                ? redondearNota(periodValues.reduce((total, value) => total + (value || 0), 0) / periodValues.length)
-                : null;
-            summaryRows.push([
-              cursoObj.nombre,
-              group.competencia || '-',
-              average != null ? String(redondearNota(average)) : '-',
-              '-',
-              group.annual?.anio || group.periods[0]?.anio || anioReporte,
-              cursoObj.clasificacion
+      historialAprobado
+        .filter((record) => Number(record.curso_id) === Number(cursoSel) && Number(record.anio) < anioActivo)
+        .sort((a, b) => Number(a.anio) - Number(b.anio))
+        .forEach((record) => {
+          (Array.isArray(record.actividades) ? record.actividades : []).forEach((activity) => {
+            const bimestre = Number(activity.bimestre);
+            const periodo = bimestre >= 1 && bimestre <= 4
+              ? `${['I', 'II', 'III', 'IV'][bimestre - 1]} Bimestre`
+              : 'Sin bimestre';
+            agregarActividad(record.anio, 'APROBADO', [
+              cursoNombre,
+              activity.competencia || 'Sin competencia',
+              activity.nombre || 'Actividad',
+              periodo,
+              String(record.anio),
+              activity.nota == null ? '—' : String(redondearNota(activity.nota))
             ]);
-          }
-        } catch (_) {
-          summaryRows.push([cursoObj.nombre, '-', '-', '-', anioReporte, cursoObj.clasificacion]);
-        }
-      }
+          });
+        });
 
-      const grado = obtenerNumeroGrado(alumno.grado);
-      const filas = summaryRows.map(([curso, competencia, promedio, , , clasificacion]) => ({
-        nombre: `${curso} — ${competencia}`,
-        curso: mostrarNombreCurso(curso),
-        competencia: competencia && competencia !== '-' ? competencia : 'Promedio del área',
-        seccion: obtenerSeccionCurso(clasificacion),
-        calificaciones: grado ? {
-          [grado]: promedio !== '-' ? promedio : '—'
-        } : {}
-      }));
+      const actividadesActuales = actividades.filter((activity) => activity.tipo === 'actividad');
+      const actividadesConNotas = await Promise.all(actividadesActuales.map(async (activity) => ({
+        activity,
+        nota: await obtenerNotaDelEstudiante(activity.id, alumno.dni)
+      })));
+      actividadesConNotas.forEach(({ activity, nota }) => {
+        const anio = Number(activity.anio) || anioActivo;
+        const bimestre = Number(activity.bimestre);
+        const periodo = bimestre >= 1 && bimestre <= 4
+          ? `${['I', 'II', 'III', 'IV'][bimestre - 1]} Bimestre`
+          : 'Sin bimestre';
+        agregarActividad(anio, 'ACTUAL', [
+          cursoNombre,
+          activity.competencia_nombre || 'Sin competencia',
+          activity.nombre || 'Actividad',
+          periodo,
+          String(anio),
+          nota == null ? '—' : String(nota)
+        ]);
+      });
+
+      if (!filasPorAnio.has(String(anioActivo))) {
+        filasPorAnio.set(String(anioActivo), { estado: 'ACTUAL', filas: [] });
+      }
+      const filas = [...filasPorAnio.entries()]
+        .sort(([a], [b]) => Number(a) - Number(b))
+        .flatMap(([anio, grupo]) => [
+          { groupLabel: `AÑO LECTIVO ${anio} · ${grupo.estado}` },
+          ...(grupo.filas.length
+            ? grupo.filas
+            : [{ cells: [cursoNombre, '—', 'No se registraron actividades', '—', anio, '—'] }])
+        ]);
       const nombreAlumno = `${alumno.apellidos || ''} ${alumno.nombres || ''}`.trim();
       await descargarPDFFormal({
-        titulo: 'RESUMEN ANUAL DE CURSOS',
-        intro: `Resumen anual de calificaciones de ${nombreAlumno}, DNI N.° ${alumno.dni || '—'}, correspondiente al grado ${alumno.grado || '—'}${alumno.seccion ? `, sección ${alumno.seccion}` : ''}.`,
-        aniosPorGrado: grado ? { [grado]: anioReporte } : {},
+        titulo: 'CALIFICACIONES / PRÁCTICAS POR CURSO',
+        intro: `Actividades y calificaciones individuales de ${cursoNombre} para ${nombreAlumno}, DNI N.° ${alumno.dni || '—'}. Incluye el año actual y los años anteriores aprobados.`,
         filas,
-        nombreArchivo: `boletin_${alumno.dni || 'alumno'}_resumen_cursos.pdf`
+        nombreArchivo: `calificaciones_practicas_${alumno.dni || 'alumno'}_${cursoSel}.pdf`,
+        columnasTabla: ['Área / Curso', 'Competencia', 'Actividad / Práctica', 'Bimestre', 'Año', 'Calificación'],
+        anchosColumnasTabla: [110, 150, 220, 75, 65, 75],
+        alineacionesTabla: ['left', 'left', 'left', 'center', 'center', 'center']
       });
     } catch (error) {
-      setBoletaStatus(error.message || 'No se pudo generar el resumen de cursos.');
+      setBoletaStatus(error.message || 'No se pudieron generar las calificaciones del curso.');
     } finally {
       setLoading(false);
     }
@@ -938,15 +976,15 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
           </button>
           <button
             className="boletas-button boletas-button-outline"
-            onClick={exportPDFCurso}
+            onClick={exportPDFPromedioCurso}
             disabled={!alumno || !cursoSel || loading}
           >
             <Download size={16} aria-hidden="true" />
-            <span>PDF del curso</span>
+            <span>Promedio por curso</span>
           </button>
-          <button className="boletas-button boletas-button-outline" onClick={exportPDFTodosCursos} disabled={!cursos || cursos.length === 0 || loading}>
+          <button className="boletas-button boletas-button-outline" onClick={exportPDFCalificacionesCurso} disabled={!alumno || !cursoSel || loading}>
             <Download size={16} aria-hidden="true" />
-            <span>Resumen de cursos</span>
+            <span>Calificaciones / Prácticas por curso</span>
           </button>
         </div>
       </section>
@@ -981,13 +1019,13 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
                         className="boletas-download-row"
                         onClick={() => exportPDFArchivada(archive)}
                         disabled={loading}
-                        aria-label={`Descargar resumen de cursos archivado del año ${archive.anio}`}
+                        aria-label={`Descargar boleta bimestral desaprobatoria del año ${archive.anio}`}
                       >
                         <FileDown size={16} aria-hidden="true" />
-                        <span>Resumen de cursos</span>
+                        <span>Boleta Bimestral Desaprobatoria</span>
                       </button>
                       <details className="boletas-archive-courses">
-                        <summary>PDF por curso</summary>
+                        <summary>Calificaciones de cursos</summary>
                         <div>
                           {(archive.datos_boleta?.cursos || []).map((curso) => (
                             <button
@@ -995,6 +1033,7 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
                               key={`${archive.id}-${curso.id || curso.curso}`}
                               onClick={() => exportPDFArchivadaCurso(archive, curso)}
                               disabled={loading}
+                              aria-label={`Descargar calificaciones del curso ${mostrarNombreCurso(curso.curso)} del año ${archive.anio}`}
                             >
                               <FileDown size={16} aria-hidden="true" />
                               <span>{mostrarNombreCurso(curso.curso)}</span>

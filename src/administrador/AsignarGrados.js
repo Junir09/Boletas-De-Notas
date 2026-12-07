@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import '../assets/css/admin/asignargrados.css';
 import { api } from '../api';
-import { XCircle, ArrowUpCircle, ArrowDownCircle, ChevronDown, ChevronUp, Search } from 'lucide-react';
+import { XCircle, ChevronDown, ChevronUp, Search } from 'lucide-react';
 import { ordenarEstudiantesPorGradoSeccion } from './estudiantesOrden';
 
 function AsignarGrados() {
@@ -199,38 +199,6 @@ function AsignarGrados() {
       setStatus(e.message || 'No se pudo asignar');
     }
   };
-
-
-  const promover = async () => {
-    const dnis = Array.from(seleccionados);
-    if (dnis.length === 0) { setStatus('Selecciona al menos un estudiante'); return; }
-    try {
-      setStatus('Promoviendo...');
-      const resp = await fetch(api('/api/estudiantes/grados/promover'), {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dnis })
-      });
-      const json = await resp.json();
-      if (!resp.ok || !json.ok) { setStatus(json.error || 'Error al promover'); return; }
-      if (!(await cargar())) return;
-      setStatus(`Promovidos: ${json.affected}`);
-    } catch (error) { setStatus(error.message || 'No se pudo promover'); }
-  };
-
-  const bajar = async () => {
-    const dnis = Array.from(seleccionados);
-    if (dnis.length === 0) { setStatus('Selecciona al menos un estudiante'); return; }
-    try {
-      setStatus('Bajando...');
-      const resp = await fetch(api('/api/estudiantes/grados/bajar'), {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dnis })
-      });
-      const json = await resp.json();
-      if (!resp.ok || !json.ok) { setStatus(json.error || 'Error al bajar'); return; }
-      if (!(await cargar())) return;
-      setStatus(`Bajados: ${json.affected}`);
-    } catch (error) { setStatus(error.message || 'No se pudo bajar'); }
-  };
-
   const tokensBusqueda = buildTokens(busquedaDni);
 
   const estudiantesFiltrados = ordenarEstudiantesPorGradoSeccion(estudiantes);
@@ -251,9 +219,9 @@ function AsignarGrados() {
   return (
     <div className="asignar-grados" data-no-action-modal="true">
       <h2>Asignación de grado estudiantil</h2>
-      <p>Selecciona estudiantes y asigna su grado o sección. También puedes promover o bajar de grado.</p>
+      <p>Selecciona estudiantes y asigna su grado o sección.</p>
 
-      <div className="search-box" role="search">
+      <div className={`search-box${sugerencias.length ? ' has-suggestions' : ''}`} role="search">
         <Search size={18} aria-hidden="true" />
         <input 
           type="text" 
@@ -326,22 +294,6 @@ function AsignarGrados() {
         </select>
         
         <button type="button" onClick={asignar}>Asignar a seleccionados</button>
-        <button
-          type="button"
-          onClick={promover}
-          title="Promover de grado a los estudiantes seleccionados"
-          aria-label="Promover de grado a los estudiantes seleccionados"
-        >
-          <ArrowUpCircle size={18} />
-        </button>
-        <button
-          type="button"
-          onClick={bajar}
-          title="Bajar de grado a los estudiantes seleccionados"
-          aria-label="Bajar de grado a los estudiantes seleccionados"
-        >
-          <ArrowDownCircle size={18} />
-        </button>
         {status && <span role="status">{status}</span>}
       </div>
 
@@ -351,7 +303,16 @@ function AsignarGrados() {
           <div key={gradoObj.id}>
 <div
   className={`grado-toggle ${isHidden ? 'collapsed' : 'expanded'}`}
+  role="button"
+  tabIndex={0}
+  aria-expanded={!isHidden}
   onClick={() => toggleGradoVisibilidad(gradoObj.id)}
+  onKeyDown={(event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      toggleGradoVisibilidad(gradoObj.id);
+    }
+  }}
 >
   <div className="grado-title">
     <span>{formatearGrado(gradoObj.nombre)}</span>
@@ -371,11 +332,10 @@ function AsignarGrados() {
                       <th>Apellidos</th>
                       <th>Nombres</th>
                       <th>Sección</th>
-                      <th>Acciones</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {(!porGrado[parseNumero(gradoObj.nombre)] || porGrado[parseNumero(gradoObj.nombre)].length === 0) && (<tr><td colSpan={6}>(Sin estudiantes)</td></tr>)}
+                    {(!porGrado[parseNumero(gradoObj.nombre)] || porGrado[parseNumero(gradoObj.nombre)].length === 0) && (<tr><td colSpan={5}>(Sin estudiantes)</td></tr>)}
                     {(porGrado[parseNumero(gradoObj.nombre)] || []).map(e => (
                       <tr key={e.dni} data-dni={e.dni} onClick={() => toggle(e.dni)}>
                         <td><input type="checkbox" checked={seleccionados.has(e.dni)} onChange={() => toggle(e.dni)} onClick={(ev) => ev.stopPropagation()} /></td>
@@ -383,42 +343,6 @@ function AsignarGrados() {
                         <td>{e.apellidos}</td>
                         <td>{e.nombres}</td>
                         <td>{e.seccion || '-'}</td>
-                        <td>
-                          <button type="button" onClick={async () => {
-                            const dnis = [e.dni];
-                            try {
-                              setStatus('Promoviendo...');
-                              const resp = await fetch(api('/api/estudiantes/grados/promover'), {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ dnis })
-                              });
-                              const json = await resp.json();
-                              if (!resp.ok || !json.ok) { setStatus(json.error || 'Error al promover'); return; }
-                              if (!(await cargar())) return;
-                              setStatus(`Promovido: ${e.apellidos} ${e.nombres}`);
-                            } catch (error) { setStatus(error.message || 'No se pudo promover'); }
-                          }} title={`Promover un grado a ${e.apellidos} ${e.nombres}`} aria-label={`Promover un grado a ${e.apellidos} ${e.nombres}`}>
-                            <ArrowUpCircle size={18} />
-                          </button>
-                          <button type="button" onClick={async () => {
-                            const dnis = [e.dni];
-                            try {
-                              setStatus('Bajando...');
-                              const resp = await fetch(api('/api/estudiantes/grados/bajar'), {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ dnis })
-                              });
-                              const json = await resp.json();
-                              if (!resp.ok || !json.ok) { setStatus(json.error || 'Error al bajar'); return; }
-                              if (!(await cargar())) return;
-                              setStatus(`Bajado: ${e.apellidos} ${e.nombres}`);
-                            } catch (error) { setStatus(error.message || 'No se pudo bajar'); }
-                          }} title={`Bajar un grado a ${e.apellidos} ${e.nombres}`} aria-label={`Bajar un grado a ${e.apellidos} ${e.nombres}`}>
-                            <ArrowDownCircle size={18} />
-                          </button>
-                        </td>
                       </tr>
                     ))}
                   </tbody>

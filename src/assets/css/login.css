@@ -49,7 +49,9 @@
 
 /* Fondo gris minimalista */
 .login-wrapper {
+  box-sizing: border-box;
   min-height: 100vh;
+  min-height: 100svh;
   background: var(--color-fondo-alt); 
   display: flex;
   justify-content: center;
@@ -59,6 +61,7 @@
 
 /* Tarjeta blanca centrada */
 .login-card {
+  box-sizing: border-box;
   width: 100%;
   max-width: 420px;
   background: var(--color-card-bg);
@@ -133,7 +136,7 @@
 }
 
 /* Error elegante */
-.error {
+.login-card .error {
   background: var(--color-warning-bg);
   border-left: 4px solid var(--color-warning-border);
   padding: 10px 12px;
@@ -142,23 +145,82 @@
   border-radius: 8px;
 }
 
+.login-card .login-info {
+  padding: 10px 12px;
+  border: 1px solid #cddcf8;
+  border-radius: 8px;
+  color: #35527f;
+  background: #f1f6ff;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.login-card .login-resend-row {
+  display: flex;
+  width: 100%;
+  justify-content: flex-end;
+  box-sizing: border-box;
+  margin: 10px 0 8px;
+}
+
+.login-card .login-resend-code {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid #dfe5ee;
+  border-radius: 9px;
+  color: #3867e8;
+  background: #f8faff;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 160ms ease, border-color 160ms ease, opacity 160ms ease;
+}
+
+.login-card .login-resend-code:hover:not(:disabled) {
+  border-color: #b8c8ed;
+  background: #eff4ff;
+}
+
+.login-card .login-resend-code:focus-visible {
+  outline: 2px solid #7798ec;
+  outline-offset: 2px;
+}
+
+.login-card .login-resend-code:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
 /* Pie */
-.footnote {
+.login-wrapper .footnote {
   text-align: center;
   font-size: 13px;
   color: var(--color-text-muted);
 }
 
-.footnote a {
+.login-wrapper .footnote a {
   color: var(--color-accent);
   text-decoration: none;
 }
-.password-input { position: relative; }
-.password-input input {width: 94%; }
-.password-input .toggle-eye {
+
+.login-card .password-input {
+  position: relative;
+  width: 100%;
+}
+
+.login-card .password-input input {
+  box-sizing: border-box;
+  width: 100%;
+  padding-right: 44px;
+}
+
+.login-card .password-input .toggle-eye {
   position: absolute;
-  left: 92%;
   top: 50%;
+  right: 12px;
+  left: auto;
   transform: translateY(-50%);
   background: transparent;
   border: none;
@@ -167,7 +229,10 @@
   padding: 0;
   line-height: 0;
 }
-.password-input .toggle-eye:hover { color: var(--color-text-label); }
+
+.login-card .password-input .toggle-eye:hover {
+  color: var(--color-text-label);
+}
 
 .login-wrapper--student {
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -262,8 +327,12 @@
   font-size: 0.78rem;
 }
 
+.login-card--student .login-info {
+  margin-top: 15px;
+}
+
 .login-card--student .actions {
-  margin-top: 17px;
+  margin: 17px 0 12px;
 }
 
 .login-card--student .actions button {
@@ -429,17 +498,7 @@
   border-color: #dc7180;
 }
 
-.login-card--institution .password-input {
-  width: 100%;
-}
-
-.login-card--institution .password-input input {
-  padding-right: 44px;
-}
-
 .login-card--institution .password-input .toggle-eye {
-  right: 12px;
-  left: auto;
   width: 24px;
   height: 24px;
   padding: 3px;

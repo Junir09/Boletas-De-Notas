@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import '../assets/css/admin/lista-estudiantes.css';
 import { api } from '../api';
-import { Trash2, Edit, Save, X, AlertTriangle, Check, Search } from 'lucide-react';
+import { Trash2, Edit, Save, X, AlertTriangle, Check, Search, KeyRound } from 'lucide-react';
 import { ordenarEstudiantesPorGradoSeccion } from './estudiantesOrden';
 
 function ListaEstudiantes({ onRegister }) {
@@ -18,6 +18,7 @@ function ListaEstudiantes({ onRegister }) {
     onConfirm: null 
   });
   const [modalActionLoading, setModalActionLoading] = useState(false);
+  const [copiedEnrollmentCode, setCopiedEnrollmentCode] = useState(false);
 
   // Filtros
   const [grados, setGrados] = useState([]);
@@ -28,7 +29,7 @@ function ListaEstudiantes({ onRegister }) {
 
   // Edición
   const [editingDni, setEditingDni] = useState('');
-  const [editData, setEditData] = useState({ apellidos: '', nombres: '', grado: '', seccion: '', grado_id: '', seccion_id: '' });
+  const [editData, setEditData] = useState({ apellidos: '', nombres: '', email: '', grado: '', seccion: '', grado_id: '', seccion_id: '' });
 
   useEffect(() => {
     const fetchData = async () => {
@@ -79,6 +80,50 @@ function ListaEstudiantes({ onRegister }) {
     setError('');
   };
 
+  const generarCodigoRegistro = async (student) => {
+    setModalActionLoading(true);
+    setCopiedEnrollmentCode(false);
+    try {
+      const response = await fetch(api(`/api/estudiantes/${encodeURIComponent(student.dni)}/codigo-registro`), {
+        method: 'POST'
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok || !result.code) {
+        throw new Error(result.error || 'No se pudo generar el código institucional.');
+      }
+      setModal({
+        open: true,
+        type: 'code',
+        title: 'Código institucional generado',
+        message: 'Entrega este código al estudiante en persona. No tiene fecha de vencimiento y dejará de funcionar al usarse. Si generas otro, el anterior dejará de funcionar.',
+        code: result.code,
+        onConfirm: () => setModal((current) => ({ ...current, open: false }))
+      });
+    } catch (requestError) {
+      setModal({
+        open: true,
+        type: 'error',
+        title: 'No se pudo generar el código',
+        message: requestError.message || 'Intenta nuevamente.',
+        onConfirm: () => setModal((current) => ({ ...current, open: false }))
+      });
+    } finally {
+      setModalActionLoading(false);
+    }
+  };
+
+  const copiarCodigoRegistro = async () => {
+    try {
+      await navigator.clipboard.writeText(String(modal.code || ''));
+      setCopiedEnrollmentCode(true);
+    } catch {
+      setModal((current) => ({
+        ...current,
+        copyError: 'No se pudo copiar. Selecciona el código para copiarlo manualmente.'
+      }));
+    }
+  };
+
   // Filtrado local
   const normalizarTexto = (value) => String(value || '')
     .normalize('NFD')
@@ -89,7 +134,7 @@ function ListaEstudiantes({ onRegister }) {
     if (filtroGrado && String(e.grado) !== String(filtroGrado)) return false;
     if (filtroSeccion && e.seccion !== filtroSeccion) return false;
     if (textoBusqueda) {
-      const datosEstudiante = normalizarTexto([e.dni, e.apellidos, e.nombres].filter(Boolean).join(' '));
+      const datosEstudiante = normalizarTexto([e.dni, e.apellidos, e.nombres, e.email].filter(Boolean).join(' '));
       if (!datosEstudiante.includes(textoBusqueda)) return false;
     }
     return true;
@@ -228,6 +273,7 @@ function ListaEstudiantes({ onRegister }) {
     setEditData({
       apellidos: student.apellidos || '',
       nombres: student.nombres || '',
+      email: student.email || '',
       grado: student.grado || '',
       seccion: student.seccion || '',
       grado_id: student.grado_id || '',
@@ -237,7 +283,7 @@ function ListaEstudiantes({ onRegister }) {
 
   const handleCancelEdit = () => {
     setEditingDni('');
-    setEditData({ apellidos: '', nombres: '', grado: '', seccion: '', grado_id: '', seccion_id: '' });
+    setEditData({ apellidos: '', nombres: '', email: '', grado: '', seccion: '', grado_id: '', seccion_id: '' });
   };
 
   const handleSaveEdit = async () => {
@@ -352,6 +398,7 @@ function ListaEstudiantes({ onRegister }) {
                 <th>DNI</th>
                 <th>Apellidos</th>
                 <th>Nombres</th>
+                <th>Correo electrónico</th>
                 <th>Grado</th>
                 <th>Sección</th>
                 <th>Acciones</th>
@@ -384,6 +431,18 @@ function ListaEstudiantes({ onRegister }) {
                           onChange={ev => setEditData({...editData, nombres: ev.target.value})}
                         />
                       ) : e.nombres}
+                    </td>
+
+                    <td>
+                      {isEditing ? (
+                        <input
+                          className="edit-input"
+                          type="email"
+                          value={editData.email}
+                          onChange={(event) => setEditData({ ...editData, email: event.target.value })}
+                          aria-label={`Correo de ${e.apellidos} ${e.nombres}`}
+                        />
+                      ) : (e.email || <span className="badge-sin-asignar">Sin correo</span>)}
                     </td>
 
                     {/* Grado */}
@@ -449,6 +508,17 @@ function ListaEstudiantes({ onRegister }) {
                           </>
                         ) : (
                           <>
+                            {!String(e.email || '').trim() && (
+                              <button
+                                className="btn-icon btn-enrollment"
+                                onClick={() => generarCodigoRegistro(e)}
+                                title="Generar código institucional de registro"
+                                aria-label={`Generar código de registro para ${e.apellidos} ${e.nombres}`}
+                                disabled={modalActionLoading}
+                              >
+                                <KeyRound size={18} />
+                              </button>
+                            )}
                             <button className="btn-icon btn-edit" onClick={() => handleEdit(e)} title="Editar">
                               <Edit size={18} />
                             </button>
@@ -464,7 +534,7 @@ function ListaEstudiantes({ onRegister }) {
               })}
               {filteredData.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="empty-state">No hay estudiantes que coincidan con los filtros de búsqueda.</td>
+                  <td colSpan={7} className="empty-state">No hay estudiantes que coincidan con los filtros de búsqueda.</td>
                 </tr>
               )}
             </tbody>
@@ -483,11 +553,20 @@ function ListaEstudiantes({ onRegister }) {
             aria-describedby="student-modal-message"
           >
             <div className={`lista-estudiantes-modal-icon ${modal.type}`}>
-              {modal.type === 'success' && <Check size={32} />}
+              {(modal.type === 'success' || modal.type === 'code') && <Check size={32} />}
               {(modal.type === 'error' || modal.type === 'confirm') && <AlertTriangle size={32} />}
             </div>
             <h3 id="student-modal-title">{modal.title}</h3>
             <p id="student-modal-message">{modal.message}</p>
+            {modal.code && (
+              <div className="student-enrollment-code">
+                <strong>{modal.code}</strong>
+                <button type="button" onClick={copiarCodigoRegistro}>
+                  {copiedEnrollmentCode ? 'Copiado' : 'Copiar código'}
+                </button>
+                {modal.copyError && <small role="status">{modal.copyError}</small>}
+              </div>
+            )}
             <div className="lista-estudiantes-modal-actions">
               {modal.type === 'confirm' ? (
                 <>

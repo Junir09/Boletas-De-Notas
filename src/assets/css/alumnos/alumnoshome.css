@@ -2,12 +2,8 @@
 
 :root {
   --alumno-navy: #101d36;
-  --alumno-navy-soft: #1a2a49;
   --alumno-text: #17243b;
-  --alumno-muted: #748198;
-  --alumno-border: #e4e9f1;
   --alumno-canvas: #f5f7fb;
-  --alumno-blue: #3867e8;
 }
 
 html,
@@ -166,6 +162,12 @@ body {
   transform: translateY(1px);
 }
 
+.alumno-nav button:focus-visible,
+.alumno-logout:focus-visible {
+  outline: 2px solid #a9c1ff;
+  outline-offset: 2px;
+}
+
 .alumno-nav button.active {
   color: #fff;
   background: rgba(74, 112, 190, 0.24);
@@ -258,12 +260,20 @@ body {
   .alumno-nav {
     flex-direction: row;
     margin-top: 14px;
+    min-width: 0;
+    padding: 3px 2px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
   }
 
   .alumno-nav button {
+    width: auto;
+    flex: 0 0 auto;
     justify-content: center;
     gap: 8px;
     padding: 10px;
+    white-space: nowrap;
   }
 
   .alumno-nav button.active::before {

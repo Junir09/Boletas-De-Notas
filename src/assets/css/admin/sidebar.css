@@ -150,6 +150,12 @@
   content: "";
 }
 
+.admin-nav button:focus-visible,
+.admin-logout:focus-visible {
+  outline: 2px solid #a7bfff;
+  outline-offset: 2px;
+}
+
 .admin-sidebar-bottom {
   margin-top: auto;
   padding-top: 15px;
@@ -159,7 +165,6 @@
 .admin-logout {
   width: 100%;
   color: #d3dced;
-  background: transparent;
 }
 
 .admin-logout:hover {
@@ -173,6 +178,8 @@
     width: auto;
     min-height: 0;
     padding: 16px;
+    border-right: 0;
+    border-bottom: 1px solid rgba(224, 233, 248, 0.12);
   }
 
   .admin-profile {

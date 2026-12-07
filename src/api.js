@@ -7,7 +7,52 @@ export const api = (path) => {
 };
 
 export const getAuthToken = () => {
-  try { return localStorage.getItem('authToken') || ''; } catch (_) { return ''; }
+  try { return sessionStorage.getItem('authToken') || ''; } catch (error) {
+    console.error('No se pudo leer la sesión de esta pestaña.', error);
+    return '';
+  }
+};
+
+export const getAuthDni = () => {
+  try { return sessionStorage.getItem('dni') || ''; } catch (error) {
+    console.error('No se pudo leer el DNI de esta pestaña.', error);
+    return '';
+  }
+};
+
+export const saveAuthSession = (token, dni = '') => {
+  if (!token) throw new Error('No se recibió un token de autenticación.');
+  sessionStorage.setItem('authToken', token);
+  if (dni) sessionStorage.setItem('dni', dni);
+  else sessionStorage.removeItem('dni');
+};
+
+export const clearAuthSession = () => {
+  try {
+    sessionStorage.removeItem('authToken');
+    sessionStorage.removeItem('dni');
+    localStorage.removeItem('authToken');
+    localStorage.removeItem('dni');
+  } catch (error) {
+    console.error('No se pudo limpiar la sesión de esta pestaña.', error);
+  }
+};
+
+export const migrateLegacyAuthSession = () => {
+  try {
+    if (!sessionStorage.getItem('authToken')) {
+      const legacyToken = localStorage.getItem('authToken');
+      const legacyDni = localStorage.getItem('dni');
+      if (legacyToken) {
+        sessionStorage.setItem('authToken', legacyToken);
+        if (legacyDni) sessionStorage.setItem('dni', legacyDni);
+      }
+    }
+    localStorage.removeItem('authToken');
+    localStorage.removeItem('dni');
+  } catch (error) {
+    console.error('No se pudo migrar la sesión a esta pestaña.', error);
+  }
 };
 
 export const authHeaders = (extra = {}) => {

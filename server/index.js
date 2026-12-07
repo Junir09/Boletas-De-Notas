@@ -3,6 +3,8 @@ const cors = require('cors');
 const path = require('path');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
+const nodemailer = require('nodemailer');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
@@ -30,6 +32,27 @@ const loginLimiter = rateLimit({
   legacyHeaders: false,
   message: { ok: false, error: 'Demasiados intentos. Espera unos minutos.' }
 });
+const studentCodeRequestLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { ok: false, error: 'Demasiadas solicitudes de código. Intenta nuevamente más tarde.' }
+});
+const studentCodeVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { ok: false, error: 'Demasiados intentos. Solicita un nuevo código más tarde.' }
+});
+const studentRegistrationLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { ok: false, error: 'Demasiados intentos de registro. Intenta nuevamente más tarde.' }
+});
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET || JWT_SECRET.length < 32) {
@@ -44,6 +67,82 @@ if (!ADMIN_PASSWORD) {
 
 function signToken(payload) {
   return jwt.sign(payload, JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '8h' });
+}
+
+const emailEncryptionKey = crypto.createHash('sha256').update(JWT_SECRET).digest();
+let emailAuthSchemaReady = Promise.resolve();
+
+function encryptEmailSecret(secret) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', emailEncryptionKey, iv);
+  const encrypted = Buffer.concat([cipher.update(secret, 'utf8'), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64');
+}
+
+function decryptEmailSecret(encryptedSecret) {
+  const packed = Buffer.from(encryptedSecret, 'base64');
+  if (packed.length < 29) throw new Error('La contraseña SMTP guardada no es válida');
+  const iv = packed.subarray(0, 12);
+  const authTag = packed.subarray(12, 28);
+  const ciphertext = packed.subarray(28);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', emailEncryptionKey, iv);
+  decipher.setAuthTag(authTag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+}
+
+function esCorreoValido(value) {
+  return typeof value === 'string'
+    && value.length <= 254
+    && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function hashCodigoEstudiante(dni, code) {
+  return crypto.createHmac('sha256', JWT_SECRET).update(`${dni}:${code}`).digest('hex');
+}
+
+function hashCodigoRegistroEstudiante(dni, code) {
+  return crypto.createHmac('sha256', JWT_SECRET).update(`registro:${dni}:${code}`).digest('hex');
+}
+
+function hashCodigoVerificacionRegistro(dni, code) {
+  return crypto.createHmac('sha256', JWT_SECRET).update(`verificacion-registro:${dni}:${code}`).digest('hex');
+}
+
+async function cargarConfiguracionCorreo() {
+  await emailAuthSchemaReady;
+  const [rows] = await pool.query(`
+    SELECT smtp_host, smtp_port, smtp_user, sender_email, sender_name, password_encrypted
+    FROM configuracion_correo
+    WHERE id = 1
+    LIMIT 1
+  `);
+  return rows[0] || null;
+}
+
+function crearTransportadorCorreo(mailConfig, password) {
+  return nodemailer.createTransport({
+    host: mailConfig.smtp_host,
+    port: Number(mailConfig.smtp_port),
+    secure: Number(mailConfig.smtp_port) === 465,
+    auth: { user: mailConfig.smtp_user, pass: password },
+    connectionTimeout: 10000,
+    socketTimeout: 10000
+  });
+}
+
+async function enviarCodigoEstudiante(student, code, mailConfig, purpose = 'acceso') {
+  const transporter = crearTransportadorCorreo(
+    mailConfig,
+    decryptEmailSecret(mailConfig.password_encrypted)
+  );
+  const nombre = `${student.apellidos || ''} ${student.nombres || ''}`.trim();
+  const isRegistration = purpose === 'registro';
+  await transporter.sendMail({
+    from: { name: mailConfig.sender_name || 'Sistema de Boletas', address: mailConfig.sender_email },
+    to: student.email,
+    subject: isRegistration ? 'Verifica tu correo para acceder a tus boletas' : 'Código de acceso a tus boletas',
+    text: `Hola${nombre ? ` ${nombre}` : ''}.\n\nTu código ${isRegistration ? 'para verificar tu correo' : 'de acceso'} es: ${code}\nVence en 5 minutos. Si no solicitaste este código, puedes ignorar este mensaje.`
+  });
 }
 
 function validDate(value) {
@@ -81,6 +180,9 @@ function requireAuth(req, res, next) {
   if (!token) return res.status(401).json({ ok: false, error: 'Autenticación requerida' });
   try {
     req.auth = jwt.verify(token, JWT_SECRET);
+    if (req.auth.role === 'alumno' && req.auth.email_verified !== true) {
+      return res.status(401).json({ ok: false, error: 'Debes validar tu correo para iniciar sesión' });
+    }
     return next();
   } catch (_) {
     return res.status(401).json({ ok: false, error: 'Sesión inválida o vencida' });
@@ -147,7 +249,9 @@ app.use('/api', (req, res, next) => {
       || req.path === '/cursos/clasificaciones'
       || req.path === '/estudiantes-graduados'
       || req.path === '/boleta-anual'
-      || req.path === '/boleta-anual/archivos';
+      || req.path === '/boleta-anual/cursos-aprobados'
+      || req.path === '/boleta-anual/archivos'
+      || req.path.startsWith('/boleta-anual/archivos/');
     if (!sensitiveRead) return next();
     return requireAuth(req, res, () => {
       if (req.auth.role === 'docente') {
@@ -183,6 +287,37 @@ async function ensureSchema() {
       'CREATE TABLE IF NOT EXISTS boletas_anuales_archivadas (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, estudiante_dni VARCHAR(20) NOT NULL, periodo_escolar_id INT UNSIGNED NOT NULL, anio SMALLINT UNSIGNED NOT NULL, grado VARCHAR(20) NOT NULL, seccion VARCHAR(20) NULL, promedio_final DECIMAL(5,2) NULL, promedio_minimo DECIMAL(5,2) NOT NULL, datos_boleta MEDIUMTEXT NOT NULL, created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (id), UNIQUE KEY uniq_boleta_archivada_estudiante_periodo (estudiante_dni, periodo_escolar_id), KEY idx_boleta_archivada_anio (anio)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
     await pool.query(
+      'CREATE TABLE IF NOT EXISTS configuracion_correo (id TINYINT UNSIGNED NOT NULL, smtp_host VARCHAR(255) NOT NULL, smtp_port SMALLINT UNSIGNED NOT NULL, smtp_user VARCHAR(255) NOT NULL, sender_email VARCHAR(254) NOT NULL, sender_name VARCHAR(150) NULL, password_encrypted TEXT NOT NULL, updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY (id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    await pool.query(
+      'CREATE TABLE IF NOT EXISTS codigos_acceso_estudiante (dni VARCHAR(20) NOT NULL, code_hash CHAR(64) NOT NULL, expires_at DATETIME NOT NULL, attempts TINYINT UNSIGNED NOT NULL DEFAULT 0, requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (dni), KEY idx_codigo_estudiante_expiracion (expires_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    await pool.query(
+      'CREATE TABLE IF NOT EXISTS codigos_registro_estudiante (dni VARCHAR(20) NOT NULL, code_hash CHAR(64) NOT NULL, expires_at DATETIME NULL DEFAULT NULL, attempts TINYINT UNSIGNED NOT NULL DEFAULT 0, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (dni), KEY idx_codigo_registro_expiracion (expires_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    await pool.query(
+      'CREATE TABLE IF NOT EXISTS codigos_verificacion_registro_estudiante (dni VARCHAR(20) NOT NULL, email VARCHAR(254) NOT NULL, code_hash CHAR(64) NOT NULL, expires_at DATETIME NOT NULL, attempts TINYINT UNSIGNED NOT NULL DEFAULT 0, requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (dni), KEY idx_verificacion_registro_expiracion (expires_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    const [enrollmentExpiryColumn] = await pool.query(
+      'SELECT IS_NULLABLE = "YES" AS nullable_column FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = "codigos_registro_estudiante" AND COLUMN_NAME = "expires_at"'
+    );
+    if (!Number(enrollmentExpiryColumn[0]?.nullable_column)) {
+      await pool.query(
+        'ALTER TABLE codigos_registro_estudiante MODIFY COLUMN expires_at DATETIME NULL DEFAULT NULL'
+      );
+      await pool.query(
+        'UPDATE codigos_registro_estudiante SET expires_at = NULL'
+      );
+    }
+    const [pendingExpiryColumn] = await pool.query(
+      'SELECT IS_NULLABLE = "YES" AS nullable_column FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = "codigos_verificacion_registro_estudiante" AND COLUMN_NAME = "registration_expires_at"'
+    );
+    if (pendingExpiryColumn.length && !Number(pendingExpiryColumn[0].nullable_column)) {
+      await pool.query(
+        'ALTER TABLE codigos_verificacion_registro_estudiante MODIFY COLUMN registration_expires_at DATETIME NULL'
+      );
+    }
+    await pool.query(
       'CREATE TABLE IF NOT EXISTS estudiantes_graduados (id INT UNSIGNED NOT NULL AUTO_INCREMENT, dni VARCHAR(20) NOT NULL, apellidos VARCHAR(150) NOT NULL, nombres VARCHAR(150) NOT NULL, anio SMALLINT UNSIGNED NOT NULL, grado VARCHAR(20) NOT NULL DEFAULT "5.°", seccion VARCHAR(10) NULL, promedio_final DECIMAL(5,2) NULL, situacion VARCHAR(20) NOT NULL DEFAULT "APROBADO", datos_certificado MEDIUMTEXT NULL, created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (id), UNIQUE KEY uniq_graduado_anio_dni (anio, dni)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
     await pool.query(
@@ -206,12 +341,18 @@ async function ensureSchema() {
     await pool.query(
       'CREATE TABLE IF NOT EXISTS promedio_detalle (id INT UNSIGNED NOT NULL AUTO_INCREMENT, promedio_id INT UNSIGNED NOT NULL, actividad_id INT UNSIGNED NOT NULL, PRIMARY KEY (id), UNIQUE KEY uniq_promedio_detalle (promedio_id, actividad_id), KEY idx_promedio_detalle_promedio (promedio_id), KEY idx_promedio_detalle_actividad (actividad_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
+    const [studentEmailColumn] = await pool.query(
+      'SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = "estudiantes" AND COLUMN_NAME = "email"'
+    );
+    if (Number(studentEmailColumn[0]?.cnt) === 0) {
+      await pool.query('ALTER TABLE estudiantes ADD COLUMN email VARCHAR(254) NULL AFTER nombres');
+    }
   } catch (e) {
     console.error('Schema error:', e.message);
   }
 }
 
-if (process.env.NODE_ENV !== 'test') ensureSchema();
+if (process.env.NODE_ENV !== 'test') emailAuthSchemaReady = ensureSchema();
 
 async function ensureEstudianteGrado() {
   try {
@@ -745,6 +886,7 @@ app.post('/api/periodos-escolares/:id/cerrar', async (req, res) => {
             competenceResults.reduce((total, item) => total + item.nota, 0) / competenceResults.length
           );
           courseResults.push({
+            id: Number(course.id),
             curso: course.nombre,
             clasificacion: course.clasificacion || 'area_curricular',
             nota: courseAverage,
@@ -1291,6 +1433,197 @@ app.get('/api/boleta-anual', async (req, res) => {
   }
 });
 
+app.get('/api/boleta-anual/cursos-aprobados', async (req, res) => {
+  if (req.auth?.role !== 'alumno' || !req.auth.dni) {
+    return res.status(403).json({ ok: false, error: 'El historial de cursos solo está disponible para el estudiante autenticado' });
+  }
+  const requestedCourseId = req.query.curso_id == null ? null : Number(req.query.curso_id);
+  if (requestedCourseId != null && (!Number.isInteger(requestedCourseId) || requestedCourseId <= 0)) {
+    return res.status(400).json({ ok: false, error: 'curso_id no es válido' });
+  }
+  try {
+    const [activeYears] = await pool.query(
+      'SELECT anio FROM periodo_escolar WHERE activo = 1 AND cerrado = 0 ORDER BY id DESC LIMIT 1'
+    );
+    if (!activeYears.length) return res.json({ ok: true, data: [] });
+
+    const [rows] = await pool.query(`
+      SELECT pe.id AS periodo_escolar_id, pe.anio, pe.promedio_minimo,
+             ca.grado_id, ca.seccion_id, g.nombre AS grado, ca.curso_id, c.nombre AS curso,
+             ccl.tipo AS tipo_clasificacion, ca.competencia_id,
+             cc.nombre AS competencia, ca.tipo, ca.bimestre, an.nota
+      FROM actividad_nota an
+      JOIN curso_actividad ca ON ca.id = an.actividad_id
+      JOIN periodo_escolar pe ON pe.id = ca.periodo_escolar_id
+      JOIN grados g ON g.id = ca.grado_id
+      JOIN cursos c ON c.id = ca.curso_id
+      LEFT JOIN curso_competencia cc ON cc.id = ca.competencia_id
+      LEFT JOIN curso_clasificacion ccl ON ccl.curso_id = c.id
+      WHERE an.estudiante_dni = ? AND pe.anio < ? AND pe.cerrado = 1
+        AND ca.tipo IN ('anual', 'bimestre')
+        AND NOT EXISTS (
+          SELECT 1
+          FROM boletas_anuales_archivadas baa
+          WHERE baa.estudiante_dni = an.estudiante_dni
+            AND baa.periodo_escolar_id = ca.periodo_escolar_id
+        )
+      ORDER BY pe.anio, ca.grado_id, ca.curso_id, ca.competencia_id, ca.tipo, ca.bimestre
+    `, [String(req.auth.dni), Number(activeYears[0].anio)]);
+
+    const courseGroups = new Map();
+    for (const row of rows) {
+      const nota = Number(row.nota);
+      if (row.nota == null || !Number.isFinite(nota)) continue;
+      const courseKey = `${row.periodo_escolar_id}:${row.curso_id}`;
+      if (!courseGroups.has(courseKey)) {
+        courseGroups.set(courseKey, {
+          periodo_escolar_id: Number(row.periodo_escolar_id),
+          anio: Number(row.anio),
+          promedio_minimo: Number(row.promedio_minimo),
+          grado: row.grado,
+          seccion_ids: new Set(),
+          curso_id: Number(row.curso_id),
+          curso: row.curso,
+          tipo_clasificacion: row.tipo_clasificacion || 'area_curricular',
+          competencias: new Map()
+        });
+      }
+
+      const course = courseGroups.get(courseKey);
+      if (row.seccion_id != null) course.seccion_ids.add(Number(row.seccion_id));
+      const competenceKey = row.competencia_id == null ? 'sin-competencia' : String(row.competencia_id);
+      if (!course.competencias.has(competenceKey)) {
+        course.competencias.set(competenceKey, {
+          competencia: row.competencia || 'Promedio del área',
+          anuales: [],
+          bimestres: new Map()
+        });
+      }
+      const competence = course.competencias.get(competenceKey);
+      const roundedGrade = Math.round(nota);
+      if (row.tipo === 'anual') competence.anuales.push(roundedGrade);
+      if (row.tipo === 'bimestre' && Number(row.bimestre) >= 1 && Number(row.bimestre) <= 4) {
+        competence.bimestres.set(Number(row.bimestre), roundedGrade);
+      }
+    }
+
+    const periodGroups = new Map();
+    for (const course of courseGroups.values()) {
+      const competencias = [...course.competencias.values()].map((competence) => {
+        const nota = competence.anuales.length
+          ? Math.round(competence.anuales.reduce((total, grade) => total + grade, 0) / competence.anuales.length)
+          : competence.bimestres.size
+            ? Math.round([...competence.bimestres.values()].reduce((total, grade) => total + grade, 0) / competence.bimestres.size)
+            : null;
+        return nota == null ? null : {
+          competencia: competence.competencia,
+          nota,
+          bimestres: Object.fromEntries(competence.bimestres)
+        };
+      }).filter(Boolean);
+      if (!competencias.length) continue;
+
+      const promedio = Math.round(
+        competencias.reduce((total, competence) => total + competence.nota, 0) / competencias.length
+      );
+      if (!periodGroups.has(course.periodo_escolar_id)) {
+        periodGroups.set(course.periodo_escolar_id, []);
+      }
+      periodGroups.get(course.periodo_escolar_id).push({
+        ...course,
+        competencias,
+        nota: promedio
+      });
+    }
+
+    const approvedPeriods = [...periodGroups.entries()]
+      .filter(([, coursesInPeriod]) => (
+        coursesInPeriod.length > 0
+        && coursesInPeriod.every((course) => course.nota >= course.promedio_minimo)
+      ));
+    const approvedPeriodIds = approvedPeriods.map(([periodId]) => periodId);
+    const data = approvedPeriods
+      .flatMap(([, coursesInPeriod]) => coursesInPeriod)
+      .filter((course) => requestedCourseId == null || course.curso_id === requestedCourseId)
+      .map(({ promedio_minimo, seccion_ids, ...course }) => ({
+        ...course,
+        seccion_ids: [...seccion_ids],
+        actividades: []
+      }));
+
+    if (requestedCourseId != null && approvedPeriodIds.length) {
+      const sectionConditions = approvedPeriods.map(([periodId, coursesInPeriod]) => {
+        const params = [periodId];
+        const sectionIds = [...new Set(coursesInPeriod.flatMap((course) => [...course.seccion_ids]))];
+        let sectionCondition = 'ca.seccion_id IS NULL';
+        if (sectionIds.length) {
+          sectionCondition += ' OR ca.seccion_id IN (?)';
+          params.push(sectionIds);
+        }
+        return {
+          sql: `(ca.periodo_escolar_id = ? AND (${sectionCondition}))`,
+          params
+        };
+      });
+      const sectionFilterParams = sectionConditions.flatMap((condition) => condition.params);
+      const [activityRows] = await pool.query(`
+        SELECT ca.periodo_escolar_id, ca.curso_id, ca.id AS actividad_id, ca.nombre,
+               ca.bimestre, ca.competencia_id, cc.nombre AS competencia,
+               ca.grado_id, g.nombre AS grado, pe.anio, c.nombre AS curso,
+               ccl.tipo AS tipo_clasificacion, an.nota
+        FROM curso_actividad ca
+        JOIN periodo_escolar pe ON pe.id = ca.periodo_escolar_id
+        JOIN grados g ON g.id = ca.grado_id
+        JOIN cursos c ON c.id = ca.curso_id
+        LEFT JOIN curso_competencia cc ON cc.id = ca.competencia_id
+        LEFT JOIN curso_clasificacion ccl ON ccl.curso_id = c.id
+        LEFT JOIN actividad_nota an
+          ON an.actividad_id = ca.id AND an.estudiante_dni = ?
+        WHERE ca.curso_id = ? AND (${sectionConditions.map((condition) => condition.sql).join(' OR ')})
+          AND ca.tipo = 'actividad'
+        ORDER BY pe.anio, ca.bimestre, ca.orden, ca.id
+      `, [String(req.auth.dni), requestedCourseId, ...sectionFilterParams]);
+      const coursesByPeriod = new Map(data.map((course) => [
+        `${course.periodo_escolar_id}:${course.curso_id}`,
+        course
+      ]));
+      activityRows.forEach((row) => {
+        const key = `${row.periodo_escolar_id}:${row.curso_id}`;
+        let course = coursesByPeriod.get(key);
+        if (!course) {
+          course = {
+            periodo_escolar_id: Number(row.periodo_escolar_id),
+            anio: Number(row.anio),
+            grado: row.grado,
+            curso_id: Number(row.curso_id),
+            curso: row.curso,
+            tipo_clasificacion: row.tipo_clasificacion || 'area_curricular',
+            competencias: [],
+            nota: null,
+            seccion_ids: [],
+            actividades: []
+          };
+          coursesByPeriod.set(key, course);
+          data.push(course);
+        }
+        course.actividades.push({
+          id: Number(row.actividad_id),
+          nombre: row.nombre,
+          bimestre: row.bimestre == null ? null : Number(row.bimestre),
+          competencia: row.competencia || 'Sin competencia',
+          nota: row.nota == null ? null : Math.round(Number(row.nota)),
+          anio: Number(row.anio),
+          grado: row.grado
+        });
+      });
+    }
+
+    return res.json({ ok: true, data });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
 app.get('/api/boleta-anual/archivos', async (req, res) => {
   if (req.auth?.role !== 'alumno' || !req.auth.dni) {
     return res.status(403).json({ ok: false, error: 'Los años archivados solo están disponibles para el estudiante autenticado' });
@@ -1312,6 +1645,71 @@ app.get('/api/boleta-anual/archivos', async (req, res) => {
       return { ...row, datos_boleta: datosBoleta };
     });
     return res.json({ ok: true, data });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.get('/api/boleta-anual/archivos/:id/actividades', async (req, res) => {
+  if (req.auth?.role !== 'alumno' || !req.auth.dni) {
+    return res.status(403).json({ ok: false, error: 'Las actividades archivadas solo están disponibles para el estudiante autenticado' });
+  }
+  const archiveId = Number(req.params.id);
+  const courseId = req.query.curso_id == null ? null : Number(req.query.curso_id);
+  const courseName = String(req.query.curso || '').trim();
+  if (!Number.isInteger(archiveId) || archiveId <= 0) {
+    return res.status(400).json({ ok: false, error: 'El archivo solicitado no es válido' });
+  }
+  if ((courseId != null && (!Number.isInteger(courseId) || courseId <= 0)) || (!courseId && !courseName)) {
+    return res.status(400).json({ ok: false, error: 'Selecciona un curso válido' });
+  }
+
+  try {
+    const [archives] = await pool.query(
+      'SELECT periodo_escolar_id, anio, grado, seccion FROM boletas_anuales_archivadas WHERE id = ? AND estudiante_dni = ? LIMIT 1',
+      [archiveId, String(req.auth.dni)]
+    );
+    if (!archives.length) return res.status(404).json({ ok: false, error: 'No se encontró el año archivado' });
+
+    const archive = archives[0];
+    const courseCondition = courseId ? 'ca.curso_id = ?' : 'c.nombre = ?';
+    const courseValue = courseId || courseName;
+    const [rows] = await pool.query(`
+      SELECT ca.id AS actividad_id, ca.nombre, ca.bimestre,
+             cc.nombre AS competencia, c.nombre AS curso,
+             ca.curso_id, pe.anio, an.nota
+      FROM curso_actividad ca
+      JOIN cursos c ON c.id = ca.curso_id
+      JOIN periodo_escolar pe ON pe.id = ca.periodo_escolar_id
+      LEFT JOIN curso_competencia cc ON cc.id = ca.competencia_id
+      LEFT JOIN actividad_nota an
+        ON an.actividad_id = ca.id AND an.estudiante_dni = ?
+      WHERE ca.periodo_escolar_id = ? AND ${courseCondition}
+        AND ca.tipo = 'actividad'
+        AND ca.grado_id = (SELECT id FROM grados WHERE nombre = ? LIMIT 1)
+        AND (
+          ca.seccion_id IS NULL
+          OR ca.seccion_id = (SELECT id FROM secciones WHERE nombre = ? LIMIT 1)
+        )
+      ORDER BY ca.bimestre, ca.orden, ca.id
+    `, [String(req.auth.dni), archive.periodo_escolar_id, courseValue, archive.grado, archive.seccion]);
+
+    const actividades = rows.map((row) => ({
+      id: Number(row.actividad_id),
+      nombre: row.nombre,
+      bimestre: row.bimestre == null ? null : Number(row.bimestre),
+      competencia: row.competencia || 'Sin competencia',
+      nota: row.nota == null ? null : Math.round(Number(row.nota)),
+      anio: Number(row.anio)
+    }));
+    return res.json({
+      ok: true,
+      data: {
+        anio: Number(archive.anio),
+        curso: rows[0]?.curso || courseName,
+        actividades
+      }
+    });
   } catch (e) {
     return res.status(500).json({ ok: false, error: e.message });
   }
@@ -1740,8 +2138,10 @@ app.get('/api/cursos', async (req, res) => {
 // Estudiantes
 app.get('/api/estudiantes', async (req, res) => {
   try {
+    await emailAuthSchemaReady;
     let sql = `
       SELECT e.dni, e.apellidos, e.nombres, 
+             e.email,
              COALESCE(g.nombre, CAST(e.grado AS CHAR)) as grado, 
              COALESCE(s.nombre, e.seccion) as seccion,
              e.grado_id, e.seccion_id
@@ -1884,12 +2284,18 @@ app.get('/api/admin/resumen', async (req, res) => {
 
 // Crear estudiante (individual)
 app.post('/api/estudiantes', async (req, res) => {
-  const { dni, apellidos, nombres, grado, seccion } = req.body || {};
+  const { dni, apellidos, nombres, email, grado, seccion } = req.body || {};
   const d = String(dni || '').trim();
   const a = String(apellidos || '').trim();
   const n = String(nombres || '').trim();
+  const emailAddress = String(email || '').trim().toLowerCase();
   
-  if (!d || !a || !n) return res.status(400).json({ ok: false, error: 'Faltan dni, apellidos y nombres' });
+  if (!d || !a || !n) {
+    return res.status(400).json({ ok: false, error: 'DNI, apellidos y nombres son obligatorios' });
+  }
+  if (emailAddress && !esCorreoValido(emailAddress)) {
+    return res.status(400).json({ ok: false, error: 'El correo electrónico no es válido' });
+  }
 
   // Helpers (replicados de bulk para consistencia)
   const normalizeGrado = (g) => {
@@ -1930,6 +2336,7 @@ app.post('/api/estudiantes', async (req, res) => {
   };
 
   try {
+    await emailAuthSchemaReady;
     const normGrado = normalizeGrado(grado);
     const normSeccion = normalizeSeccion(seccion);
 
@@ -1947,8 +2354,8 @@ app.post('/api/estudiantes', async (req, res) => {
     const legacySeccion = normSeccion || null;
 
     const [result] = await pool.query(
-      'INSERT INTO estudiantes (dni, apellidos, nombres, grado_id, seccion_id, grado, seccion) VALUES (?, ?, ?, ?, ?, ?, ?)', 
-      [d, a, n, gradoId, seccionId, legacyGrado, legacySeccion]
+      'INSERT INTO estudiantes (dni, apellidos, nombres, email, grado_id, seccion_id, grado, seccion) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [d, a, n, emailAddress || null, gradoId, seccionId, legacyGrado, legacySeccion]
     );
     res.json({ ok: true, id: result.insertId });
   } catch (e) {
@@ -1971,9 +2378,17 @@ app.post('/api/estudiantes/bulk', async (req, res) => {
   if (validStudents.length === 0) {
     return res.status(400).json({ ok: false, error: 'No hay estudiantes válidos para insertar' });
   }
+  const invalidEmail = validStudents.some((student) => {
+    const email = String(student.email || '').trim();
+    return email && !esCorreoValido(email);
+  });
+  if (invalidEmail) {
+    return res.status(400).json({ ok: false, error: 'Uno o más correos electrónicos no son válidos' });
+  }
 
   const connection = await pool.getConnection();
   try {
+    await emailAuthSchemaReady;
     await connection.beginTransaction();
 
     // 2. Procesar Grados y Secciones (Crear si no existen)
@@ -2077,6 +2492,7 @@ app.post('/api/estudiantes/bulk', async (req, res) => {
         String(s.dni).trim(),
         String(s.apellidos).trim(),
         String(s.nombres).trim(),
+        String(s.email || '').trim().toLowerCase() || null,
         gradoId,
         seccionId,
         legacyGrado,
@@ -2085,11 +2501,12 @@ app.post('/api/estudiantes/bulk', async (req, res) => {
     });
 
     const sql = `
-      INSERT INTO estudiantes (dni, apellidos, nombres, grado_id, seccion_id, grado, seccion) 
-      VALUES ? 
-      ON DUPLICATE KEY UPDATE 
-        apellidos=VALUES(apellidos), 
+      INSERT INTO estudiantes (dni, apellidos, nombres, email, grado_id, seccion_id, grado, seccion)
+      VALUES ?
+      ON DUPLICATE KEY UPDATE
+        apellidos=VALUES(apellidos),
         nombres=VALUES(nombres),
+        email=COALESCE(VALUES(email), email),
         grado_id=COALESCE(VALUES(grado_id), grado_id),
         seccion_id=COALESCE(VALUES(seccion_id), seccion_id),
         grado=COALESCE(VALUES(grado), grado),
@@ -2097,6 +2514,24 @@ app.post('/api/estudiantes/bulk', async (req, res) => {
     `;
 
     await connection.query(sql, [values]);
+    const studentsWithEmail = validStudents
+      .filter((student) => String(student.email || '').trim())
+      .map((student) => String(student.dni).trim());
+    if (studentsWithEmail.length) {
+      const placeholders = studentsWithEmail.map(() => '?').join(',');
+      await connection.query(
+        `DELETE FROM codigos_acceso_estudiante WHERE dni IN (${placeholders})`,
+        studentsWithEmail
+      );
+      await connection.query(
+        `DELETE FROM codigos_registro_estudiante WHERE dni IN (${placeholders})`,
+        studentsWithEmail
+      );
+      await connection.query(
+        `DELETE FROM codigos_verificacion_registro_estudiante WHERE dni IN (${placeholders})`,
+        studentsWithEmail
+      );
+    }
 
     await connection.commit();
     res.json({ ok: true, count: values.length });
@@ -2189,9 +2624,14 @@ app.post('/api/estudiantes/grados/bulk', async (req, res) => {
 // Actualizar estudiante
 app.put('/api/estudiantes/:dni', async (req, res) => {
   const dni = String(req.params.dni || '').trim();
-  const { apellidos, nombres, grado, seccion, grado_id, seccion_id } = req.body || {};
+  const { apellidos, nombres, email, grado, seccion, grado_id, seccion_id } = req.body || {};
   if (!dni) return res.status(400).json({ ok: false, error: 'Falta dni' });
+  const emailAddress = email == null ? '' : String(email).trim().toLowerCase();
+  if (emailAddress && !esCorreoValido(emailAddress)) {
+    return res.status(400).json({ ok: false, error: 'El correo electrónico no es válido' });
+  }
   try {
+    await emailAuthSchemaReady;
     const [rows] = await pool.query(`
       SELECT e.dni, e.grado_id, e.seccion_id, e.grado, e.seccion,
              g.nombre as grado_nombre
@@ -2207,6 +2647,7 @@ app.put('/api/estudiantes/:dni', async (req, res) => {
     
     if (typeof apellidos === 'string' && apellidos.trim()) { fields.push('apellidos = ?'); params.push(apellidos.trim()); }
     if (typeof nombres === 'string' && nombres.trim()) { fields.push('nombres = ?'); params.push(nombres.trim()); }
+    if (email !== undefined) { fields.push('email = ?'); params.push(emailAddress || null); }
     
     // Lógica para Grado
     let skipGrado = false;
@@ -2315,6 +2756,11 @@ app.put('/api/estudiantes/:dni', async (req, res) => {
     if (fields.length === 0) return res.status(400).json({ ok: false, error: 'No hay campos para actualizar' });
     params.push(dni);
     const [result] = await pool.query(`UPDATE estudiantes SET ${fields.join(', ')} WHERE dni = ?`, params);
+    if (email !== undefined && result.affectedRows) {
+      await pool.query('DELETE FROM codigos_acceso_estudiante WHERE dni = ?', [dni]);
+      await pool.query('DELETE FROM codigos_registro_estudiante WHERE dni = ?', [dni]);
+      await pool.query('DELETE FROM codigos_verificacion_registro_estudiante WHERE dni = ?', [dni]);
+    }
     res.json({ ok: true, affected: result.affectedRows });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
@@ -2330,7 +2776,10 @@ app.delete('/api/estudiantes-masivo', async (req, res) => {
     return res.status(400).json({ ok: false, error: 'Debe especificar grado o sección para eliminar' });
   }
 
+  let connection;
   try {
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
     const conditions = [];
     const params = [];
 
@@ -2343,24 +2792,165 @@ app.delete('/api/estudiantes-masivo', async (req, res) => {
       params.push(seccion);
     }
 
-    const sql = `DELETE FROM estudiantes WHERE ${conditions.join(' AND ')}`;
-    const [result] = await pool.query(sql, params);
-    
+    const [studentRows] = await connection.query(
+      `SELECT dni FROM estudiantes WHERE ${conditions.join(' AND ')}`,
+      params
+    );
+    const studentDnis = studentRows.map((student) => String(student.dni));
+    if (studentDnis.length) {
+      const placeholders = studentDnis.map(() => '?').join(',');
+      await connection.query(`DELETE FROM codigos_acceso_estudiante WHERE dni IN (${placeholders})`, studentDnis);
+      await connection.query(`DELETE FROM codigos_registro_estudiante WHERE dni IN (${placeholders})`, studentDnis);
+      await connection.query(`DELETE FROM codigos_verificacion_registro_estudiante WHERE dni IN (${placeholders})`, studentDnis);
+    }
+    const [result] = await connection.query(
+      `DELETE FROM estudiantes WHERE ${conditions.join(' AND ')}`,
+      params
+    );
+    await connection.commit();
     res.json({ ok: true, affected: result.affectedRows });
   } catch (e) {
+    if (connection) await connection.rollback();
     res.status(500).json({ ok: false, error: e.message });
+  } finally {
+    if (connection) connection.release();
   }
 });
 
 app.delete('/api/estudiantes/:dni', async (req, res) => {
   const dni = String(req.params.dni || '').trim();
   if (!dni) return res.status(400).json({ ok: false, error: 'Falta dni' });
+  let connection;
   try {
-    const [result] = await pool.query('DELETE FROM estudiantes WHERE dni = ?', [dni]);
-    if (result.affectedRows === 0) return res.status(404).json({ ok: false, error: 'Estudiante no existe' });
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const [result] = await connection.query('DELETE FROM estudiantes WHERE dni = ?', [dni]);
+    if (result.affectedRows === 0) {
+      await connection.rollback();
+      return res.status(404).json({ ok: false, error: 'Estudiante no existe' });
+    }
+    await connection.query('DELETE FROM codigos_acceso_estudiante WHERE dni = ?', [dni]);
+    await connection.query('DELETE FROM codigos_registro_estudiante WHERE dni = ?', [dni]);
+    await connection.query('DELETE FROM codigos_verificacion_registro_estudiante WHERE dni = ?', [dni]);
+    await connection.commit();
     res.json({ ok: true });
   } catch (e) {
+    if (connection) await connection.rollback();
     res.status(500).json({ ok: false, error: e.message });
+  } finally {
+    if (connection) connection.release();
+  }
+});
+
+app.post('/api/estudiantes/:dni/codigo-registro', async (req, res) => {
+  const dni = String(req.params.dni || '').trim();
+  if (!/^\d{8}$/.test(dni)) {
+    return res.status(400).json({ ok: false, error: 'DNI inválido' });
+  }
+
+  let connection;
+  const enrollmentCode = String(crypto.randomInt(1000000000, 10000000000));
+  try {
+    await emailAuthSchemaReady;
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const [students] = await connection.query(
+      'SELECT dni, email FROM estudiantes WHERE dni = ? LIMIT 1 FOR UPDATE',
+      [dni]
+    );
+    if (!students.length) {
+      await connection.rollback();
+      return res.status(404).json({ ok: false, error: 'Estudiante no existe' });
+    }
+    if (String(students[0].email || '').trim()) {
+      await connection.rollback();
+      return res.status(409).json({ ok: false, error: 'El estudiante ya tiene un correo registrado' });
+    }
+
+    await connection.query(`
+      INSERT INTO codigos_registro_estudiante (dni, code_hash, expires_at, attempts, created_at)
+      VALUES (?, ?, NULL, 0, NOW())
+      ON DUPLICATE KEY UPDATE
+        code_hash = VALUES(code_hash),
+        expires_at = VALUES(expires_at),
+        attempts = 0,
+        created_at = NOW()
+    `, [dni, hashCodigoRegistroEstudiante(dni, enrollmentCode)]);
+    await connection.query('DELETE FROM codigos_verificacion_registro_estudiante WHERE dni = ?', [dni]);
+    await connection.commit();
+    return res.json({ ok: true, code: enrollmentCode });
+  } catch (e) {
+    if (connection) await connection.rollback();
+    console.error('No se pudo generar el código de registro del estudiante:', e.message);
+    return res.status(500).json({ ok: false, error: 'No se pudo generar el código de registro' });
+  } finally {
+    if (connection) connection.release();
+  }
+});
+
+app.get('/api/configuracion/correo', requireAuth, requireRole(['admin']), async (req, res) => {
+  try {
+    const config = await cargarConfiguracionCorreo();
+    return res.json({
+      ok: true,
+      data: config ? {
+        smtp_host: config.smtp_host,
+        smtp_port: config.smtp_port,
+        smtp_user: config.smtp_user,
+        sender_email: config.sender_email,
+        sender_name: config.sender_name,
+        password_configured: Boolean(config.password_encrypted)
+      } : null
+    });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: 'No se pudo cargar la configuración de correo' });
+  }
+});
+
+app.put('/api/configuracion/correo', requireAuth, requireRole(['admin']), async (req, res) => {
+  const { smtp_host, smtp_port, smtp_user, sender_email, sender_name, smtp_password } = req.body || {};
+  const host = String(smtp_host || '').trim();
+  const port = Number(smtp_port);
+  const user = String(smtp_user || '').trim();
+  const from = String(sender_email || '').trim().toLowerCase();
+  const fromName = String(sender_name || '').trim();
+  const password = typeof smtp_password === 'string' ? smtp_password : '';
+  if (!host || host.length > 255 || !Number.isInteger(port) || port < 1 || port > 65535
+      || !user || user.length > 255 || !esCorreoValido(from) || fromName.length > 150
+      || password.length > 1024) {
+    return res.status(400).json({ ok: false, error: 'Revisa los datos del servidor y el correo remitente' });
+  }
+  try {
+    const current = await cargarConfiguracionCorreo();
+    if (!password && !current?.password_encrypted) {
+      return res.status(400).json({ ok: false, error: 'Ingresa la contraseña SMTP o una clave de aplicación' });
+    }
+    const passwordToUse = password || decryptEmailSecret(current.password_encrypted);
+    const mailConfig = {
+      smtp_host: host,
+      smtp_port: port,
+      smtp_user: user,
+      sender_email: from,
+      sender_name: fromName || 'Sistema de Boletas'
+    };
+    await crearTransportadorCorreo(mailConfig, passwordToUse).verify();
+    const encryptedPassword = password ? encryptEmailSecret(password) : current.password_encrypted;
+    await pool.query(`
+      INSERT INTO configuracion_correo
+        (id, smtp_host, smtp_port, smtp_user, sender_email, sender_name, password_encrypted)
+      VALUES (1, ?, ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        smtp_host = VALUES(smtp_host),
+        smtp_port = VALUES(smtp_port),
+        smtp_user = VALUES(smtp_user),
+        sender_email = VALUES(sender_email),
+        sender_name = VALUES(sender_name),
+        password_encrypted = VALUES(password_encrypted)
+    `, [host, port, user, from, mailConfig.sender_name, encryptedPassword]);
+    return res.json({ ok: true });
+  } catch (e) {
+    console.error('No se pudo validar o guardar el servidor SMTP:', e.message);
+    return res.status(400).json({ ok: false, error: 'No se pudo conectar con el servidor SMTP. Verifica los datos y la contraseña de aplicación.' });
   }
 });
 
@@ -2403,127 +2993,332 @@ app.post('/api/login/admin', loginLimiter, async (req, res) => {
   return res.json({ ok: true, token });
 });
 
-// Login Alumno
-app.post('/api/login/alumno', loginLimiter, async (req, res) => {
+// Solicitar código de acceso por correo
+app.post('/api/login/alumno', loginLimiter, studentCodeRequestLimiter, async (req, res) => {
   const { dni } = req.body || {};
+  const studentDni = String(dni || '').trim();
+  const genericResponse = {
+    ok: true,
+    requires_registration: false,
+    message: 'Si el DNI tiene un correo registrado, enviaremos un código de acceso.'
+  };
+  const registrationResponse = {
+    ok: true,
+    requires_registration: true,
+    message: 'No hay un correo registrado para este DNI. Ingresa el código institucional y el correo que deseas registrar.'
+  };
+  if (!/^\d{8}$/.test(studentDni)) {
+    return res.status(400).json({ ok: false, error: 'Ingresa un DNI válido de 8 dígitos' });
+  }
   try {
-    if (dni) {
-      const [rows] = await pool.query('SELECT dni FROM estudiantes WHERE dni = ? LIMIT 1', [dni]);
-      if (rows.length === 0) {
-        return res.status(404).json({ ok: false, error: 'DNI inválido' });
-      }
-      const token = signToken({ role: 'alumno', dni: String(dni) });
-      return res.json({ ok: true, token });
+    await emailAuthSchemaReady;
+    const [students] = await pool.query(
+      'SELECT dni, apellidos, nombres, email FROM estudiantes WHERE dni = ? LIMIT 1',
+      [studentDni]
+    );
+    const student = students[0];
+    if (!student) {
+      return res.status(404).json({ ok: false, error: 'El DNI no está registrado en el sistema.' });
     }
-    return res.status(400).json({ ok: false, error: 'Falta dni' });
+    const registeredEmail = String(student.email || '').trim();
+    if (!registeredEmail) {
+      await pool.query('DELETE FROM codigos_acceso_estudiante WHERE dni = ?', [studentDni]);
+      return res.json(registrationResponse);
+    }
+    if (!esCorreoValido(registeredEmail)) {
+      return res.status(409).json({
+        ok: false,
+        error: 'El correo registrado no es válido. Contacta con la institución para corregirlo.'
+      });
+    }
+
+    const mailConfig = await cargarConfiguracionCorreo();
+    if (!mailConfig?.password_encrypted) {
+      return res.status(503).json({ ok: false, error: 'El envío de códigos no está configurado. Contacta con la institución.' });
+    }
+
+    const [recentRequests] = await pool.query(`
+      SELECT requested_at > DATE_SUB(NOW(), INTERVAL 60 SECOND) AS reciente
+      FROM codigos_acceso_estudiante
+      WHERE dni = ?
+      LIMIT 1
+    `, [studentDni]);
+    if (Number(recentRequests[0]?.reciente) === 1) return res.json(genericResponse);
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const codeHash = hashCodigoEstudiante(studentDni, code);
+    await pool.query(`
+      INSERT INTO codigos_acceso_estudiante (dni, code_hash, expires_at, attempts, requested_at)
+      VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 5 MINUTE), 0, NOW())
+      ON DUPLICATE KEY UPDATE
+        code_hash = VALUES(code_hash),
+        expires_at = VALUES(expires_at),
+        attempts = 0,
+        requested_at = NOW()
+    `, [studentDni, codeHash]);
+    try {
+      await enviarCodigoEstudiante({ ...student, email: registeredEmail }, code, mailConfig);
+    } catch (mailError) {
+      await pool.query(
+        'DELETE FROM codigos_acceso_estudiante WHERE dni = ? AND code_hash = ?',
+        [studentDni, codeHash]
+      );
+      console.error('No se pudo enviar el código de acceso del estudiante:', mailError.message);
+      return res.status(502).json({ ok: false, error: 'No se pudo enviar el código. Intenta nuevamente más tarde.' });
+    }
+    return res.json(genericResponse);
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    console.error('Error al solicitar código de acceso de estudiante:', e.message);
+    return res.status(500).json({ ok: false, error: 'No se pudo procesar la solicitud de acceso' });
   }
 });
 
-// Promover grado (+1, máx 6)
-app.post('/api/estudiantes/grados/promover', async (req, res) => {
-  const { dnis } = req.body || {};
-  const list = Array.isArray(dnis) ? dnis.map(d => String(d || '').trim()).filter(Boolean) : [];
-  if (list.length === 0) return res.status(400).json({ ok: false, error: 'Lista de DNI vacía' });
+app.post('/api/login/alumno/registro', loginLimiter, studentRegistrationLimiter, async (req, res) => {
+  const studentDni = String(req.body?.dni || '').trim();
+  const enrollmentCode = String(req.body?.codigo_registro || '').trim();
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!/^\d{8}$/.test(studentDni) || !/^\d{10}$/.test(enrollmentCode) || !esCorreoValido(email)) {
+    return res.status(400).json({ ok: false, error: 'Revisa el DNI, el código institucional y el correo electrónico' });
+  }
+
+  let mailConfig;
   try {
-    // 1. Obtener mapa de grados (ID <-> Número)
-    const [grados] = await pool.query('SELECT id, nombre FROM grados');
-    const numToId = new Map();
-    const idToNum = new Map();
-    
-    grados.forEach(g => {
-      const m = String(g.nombre).match(/(\d+)/);
-      if (m) {
-        const n = parseInt(m[1], 10);
-        numToId.set(n, g.id);
-        idToNum.set(g.id, n);
-      }
-    });
+    await emailAuthSchemaReady;
+    mailConfig = await cargarConfiguracionCorreo();
+  } catch (e) {
+    console.error('No se pudo cargar la configuración de correo para el registro:', e.message);
+    return res.status(500).json({ ok: false, error: 'No se pudo cargar la configuración de correo' });
+  }
+  if (!mailConfig?.password_encrypted) {
+    return res.status(503).json({ ok: false, error: 'El envío de códigos no está configurado. Contacta con la institución.' });
+  }
 
-    // 2. Obtener estudiantes actuales
-    const placeholders = list.map(() => '?').join(',');
-    const [students] = await pool.query(`SELECT dni, grado, grado_id FROM estudiantes WHERE dni IN (${placeholders})`, list);
-
-    let affected = 0;
-    
-    // 3. Calcular y actualizar
-    for (const s of students) {
-      let current = null;
-      // Priorizar grado_id si existe y es válido
-      if (s.grado_id && idToNum.has(s.grado_id)) {
-        current = idToNum.get(s.grado_id);
-      } else {
-        current = s.grado;
-      }
-      
-      if (!current) continue;
-
-      const nextVal = Math.min(6, current + 1);
-      if (nextVal === current) continue;
-
-      const nextId = numToId.get(nextVal) || null;
-      
-      await pool.query('UPDATE estudiantes SET grado = ?, grado_id = ? WHERE dni = ?', [nextVal, nextId, s.dni]);
-      affected++;
+  const verificationCode = String(crypto.randomInt(100000, 1000000));
+  const verificationHash = hashCodigoVerificacionRegistro(studentDni, verificationCode);
+  let student;
+  let connection;
+  try {
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const [students] = await connection.query(`
+      SELECT dni, apellidos, nombres, email
+      FROM estudiantes
+      WHERE dni = ?
+      LIMIT 1
+      FOR UPDATE
+    `, [studentDni]);
+    const [enrollmentCodes] = await connection.query(`
+      SELECT code_hash, attempts, (expires_at IS NULL OR expires_at > NOW()) AS vigente
+      FROM codigos_registro_estudiante
+      WHERE dni = ?
+      LIMIT 1
+      FOR UPDATE
+    `, [studentDni]);
+    const [pendingRows] = await connection.query(`
+      SELECT email, requested_at > DATE_SUB(NOW(), INTERVAL 60 SECOND) AS reciente
+      FROM codigos_verificacion_registro_estudiante
+      WHERE dni = ?
+      LIMIT 1
+      FOR UPDATE
+    `, [studentDni]);
+    student = students[0];
+    const enrollment = enrollmentCodes[0];
+    const pending = pendingRows[0];
+    if (!student || String(student.email || '').trim()) {
+      await connection.rollback();
+      return res.status(401).json({ ok: false, error: 'DNI o código institucional inválido o vencido' });
+    }
+    if (pending && String(pending.email).toLowerCase() !== email) {
+      await connection.rollback();
+      return res.status(409).json({
+        ok: false,
+        error: 'Ya hay un registro pendiente para otro correo. Contacta con la institución si necesitas corregirlo.'
+      });
     }
 
-    res.json({ ok: true, affected });
+    const reenviarAlCorreoAutorizado = pending
+      && String(pending.email).toLowerCase() === email;
+    if (reenviarAlCorreoAutorizado) {
+      if (Number(pending.reciente) === 1) {
+        await connection.commit();
+        return res.status(429).json({ ok: false, error: 'Espera un minuto antes de solicitar otro código.' });
+      }
+    } else {
+      if (!enrollment || !Number(enrollment.vigente) || Number(enrollment.attempts) >= 5) {
+        await connection.rollback();
+        return res.status(401).json({ ok: false, error: 'DNI o código institucional inválido o vencido' });
+      }
+      const expectedHash = Buffer.from(enrollment.code_hash, 'hex');
+      const submittedHash = Buffer.from(hashCodigoRegistroEstudiante(studentDni, enrollmentCode), 'hex');
+      if (!crypto.timingSafeEqual(expectedHash, submittedHash)) {
+        await connection.query(
+          'UPDATE codigos_registro_estudiante SET attempts = attempts + 1 WHERE dni = ?',
+          [studentDni]
+        );
+        await connection.commit();
+        return res.status(401).json({ ok: false, error: 'DNI o código institucional inválido o vencido' });
+      }
+    }
+
+    await connection.query(`
+      INSERT INTO codigos_verificacion_registro_estudiante
+        (dni, email, code_hash, expires_at, attempts, requested_at)
+      VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 5 MINUTE), 0, NOW())
+      ON DUPLICATE KEY UPDATE
+        email = VALUES(email),
+        code_hash = VALUES(code_hash),
+        expires_at = VALUES(expires_at),
+        attempts = 0,
+        requested_at = NOW()
+    `, [studentDni, email, verificationHash]);
+    if (!reenviarAlCorreoAutorizado) {
+      await connection.query('DELETE FROM codigos_registro_estudiante WHERE dni = ?', [studentDni]);
+    }
+    await connection.commit();
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    if (connection) await connection.rollback();
+    console.error('Error al iniciar el registro de correo del estudiante:', e.message);
+    return res.status(500).json({ ok: false, error: 'No se pudo procesar el registro del correo' });
+  } finally {
+    if (connection) connection.release();
+  }
+
+  try {
+    await enviarCodigoEstudiante({ ...student, email }, verificationCode, mailConfig, 'registro');
+    return res.json({
+      ok: true,
+      message: 'Enviamos un código al correo indicado. Vence en 5 minutos.'
+    });
+  } catch (mailError) {
+    console.error('No se pudo enviar el código de registro del estudiante:', mailError.message);
+    return res.status(502).json({ ok: false, error: 'No se pudo enviar el código. Intenta nuevamente más tarde.' });
   }
 });
 
-// Bajar grado (-1, mín 1)
-app.post('/api/estudiantes/grados/bajar', async (req, res) => {
-  const { dnis } = req.body || {};
-  const list = Array.isArray(dnis) ? dnis.map(d => String(d || '').trim()).filter(Boolean) : [];
-  if (list.length === 0) return res.status(400).json({ ok: false, error: 'Lista de DNI vacía' });
+app.post('/api/login/alumno/registro/verificar', loginLimiter, studentCodeVerifyLimiter, async (req, res) => {
+  const studentDni = String(req.body?.dni || '').trim();
+  const code = String(req.body?.codigo || '').trim();
+  if (!/^\d{8}$/.test(studentDni) || !/^\d{6}$/.test(code)) {
+    return res.status(400).json({ ok: false, error: 'Ingresa el DNI y el código de 6 dígitos' });
+  }
+
+  let connection;
   try {
-    // 1. Obtener mapa de grados
-    const [grados] = await pool.query('SELECT id, nombre FROM grados');
-    const numToId = new Map();
-    const idToNum = new Map();
-    
-    grados.forEach(g => {
-      const m = String(g.nombre).match(/(\d+)/);
-      if (m) {
-        const n = parseInt(m[1], 10);
-        numToId.set(n, g.id);
-        idToNum.set(g.id, n);
-      }
-    });
-
-    // 2. Obtener estudiantes
-    const placeholders = list.map(() => '?').join(',');
-    const [students] = await pool.query(`SELECT dni, grado, grado_id FROM estudiantes WHERE dni IN (${placeholders})`, list);
-
-    let affected = 0;
-    
-    // 3. Calcular y actualizar
-    for (const s of students) {
-      let current = null;
-      if (s.grado_id && idToNum.has(s.grado_id)) {
-        current = idToNum.get(s.grado_id);
-      } else {
-        current = s.grado;
-      }
-      
-      if (!current) continue;
-
-      const nextVal = Math.max(1, current - 1);
-      if (nextVal === current) continue;
-
-      const nextId = numToId.get(nextVal) || null;
-      
-      await pool.query('UPDATE estudiantes SET grado = ?, grado_id = ? WHERE dni = ?', [nextVal, nextId, s.dni]);
-      affected++;
+    await emailAuthSchemaReady;
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const [studentRows] = await connection.query(
+      'SELECT email FROM estudiantes WHERE dni = ? LIMIT 1 FOR UPDATE',
+      [studentDni]
+    );
+    const [pendingRows] = await connection.query(`
+      SELECT email, code_hash, attempts, expires_at > NOW() AS vigente
+      FROM codigos_verificacion_registro_estudiante
+      WHERE dni = ?
+      LIMIT 1
+      FOR UPDATE
+    `, [studentDni]);
+    const pending = pendingRows[0];
+    if (!pending || !studentRows.length || String(studentRows[0].email || '').trim()) {
+      await connection.commit();
+      return res.status(401).json({ ok: false, error: 'El código es inválido o venció. Inicia el registro nuevamente.' });
+    }
+    if (!Number(pending.vigente) || Number(pending.attempts) >= 5) {
+      await connection.commit();
+      return res.status(401).json({ ok: false, error: 'El código es inválido o venció. Solicita uno nuevo.' });
     }
 
-    res.json({ ok: true, affected });
+    const expectedHash = Buffer.from(pending.code_hash, 'hex');
+    const submittedHash = Buffer.from(hashCodigoVerificacionRegistro(studentDni, code), 'hex');
+    if (!crypto.timingSafeEqual(expectedHash, submittedHash)) {
+      await connection.query(
+        'UPDATE codigos_verificacion_registro_estudiante SET attempts = attempts + 1 WHERE dni = ?',
+        [studentDni]
+      );
+      await connection.commit();
+      return res.status(401).json({ ok: false, error: 'El código ingresado no es válido' });
+    }
+
+    const [updatedStudent] = await connection.query(`
+      UPDATE estudiantes
+      SET email = ?
+      WHERE dni = ? AND (email IS NULL OR TRIM(email) = '')
+    `, [pending.email, studentDni]);
+    if (updatedStudent.affectedRows !== 1) {
+      await connection.query('DELETE FROM codigos_verificacion_registro_estudiante WHERE dni = ?', [studentDni]);
+      await connection.commit();
+      return res.status(409).json({ ok: false, error: 'El correo del estudiante ya fue registrado. Inicia sesión nuevamente.' });
+    }
+
+    await connection.query('DELETE FROM codigos_registro_estudiante WHERE dni = ?', [studentDni]);
+    await connection.query('DELETE FROM codigos_verificacion_registro_estudiante WHERE dni = ?', [studentDni]);
+    await connection.query('DELETE FROM codigos_acceso_estudiante WHERE dni = ?', [studentDni]);
+    await connection.commit();
+    const token = signToken({ role: 'alumno', dni: studentDni, email_verified: true });
+    return res.json({ ok: true, token });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message });
+    if (connection) await connection.rollback();
+    console.error('Error al verificar el correo de registro del estudiante:', e.message);
+    return res.status(500).json({ ok: false, error: 'No se pudo verificar el correo' });
+  } finally {
+    if (connection) connection.release();
   }
+});
+
+app.post('/api/login/alumno/verificar', loginLimiter, studentCodeVerifyLimiter, async (req, res) => {
+  const studentDni = String(req.body?.dni || '').trim();
+  const code = String(req.body?.codigo || '').trim();
+  if (!/^\d{8}$/.test(studentDni) || !/^\d{6}$/.test(code)) {
+    return res.status(400).json({ ok: false, error: 'Ingresa el DNI y el código de 6 dígitos' });
+  }
+  await emailAuthSchemaReady;
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [codes] = await connection.query(`
+      SELECT code_hash, attempts, expires_at > NOW() AS vigente
+      FROM codigos_acceso_estudiante
+      WHERE dni = ?
+      LIMIT 1
+      FOR UPDATE
+    `, [studentDni]);
+    const challenge = codes[0];
+    if (!challenge || !Number(challenge.vigente) || Number(challenge.attempts) >= 5) {
+      await connection.query('DELETE FROM codigos_acceso_estudiante WHERE dni = ?', [studentDni]);
+      await connection.commit();
+      return res.status(401).json({ ok: false, error: 'El código es inválido o venció. Solicita uno nuevo.' });
+    }
+
+    const expectedHash = Buffer.from(challenge.code_hash, 'hex');
+    const submittedHash = Buffer.from(hashCodigoEstudiante(studentDni, code), 'hex');
+    if (!crypto.timingSafeEqual(expectedHash, submittedHash)) {
+      await connection.query('UPDATE codigos_acceso_estudiante SET attempts = attempts + 1 WHERE dni = ?', [studentDni]);
+      await connection.commit();
+      return res.status(401).json({ ok: false, error: 'El código ingresado no es válido' });
+    }
+
+    const [students] = await connection.query('SELECT dni FROM estudiantes WHERE dni = ? LIMIT 1', [studentDni]);
+    await connection.query('DELETE FROM codigos_acceso_estudiante WHERE dni = ?', [studentDni]);
+    await connection.commit();
+    if (!students.length) {
+      return res.status(401).json({ ok: false, error: 'No se pudo validar el acceso. Solicita un nuevo código.' });
+    }
+    const token = signToken({ role: 'alumno', dni: studentDni, email_verified: true });
+    return res.json({ ok: true, token });
+  } catch (e) {
+    await connection.rollback();
+    console.error('Error al verificar código de acceso de estudiante:', e.message);
+    return res.status(500).json({ ok: false, error: 'No se pudo verificar el código de acceso' });
+  } finally {
+    connection.release();
+  }
+});
+
+app.get('/api/auth/session', requireAuth, (req, res) => {
+  return res.json({
+    ok: true,
+    data: { role: req.auth.role, exp: req.auth.exp }
+  });
 });
 
 // === GRADOS ===

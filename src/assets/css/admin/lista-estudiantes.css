@@ -1,414 +1,53 @@
-/****************************************************
- * LISTA ESTUDIANTES — DISEÑO ELEGANTE INSTITUCIONAL
- ****************************************************/
 .lista-estudiantes {
-  padding: 26px;
+  box-sizing: border-box;
   display: flex;
-  flex-direction: column;
-  gap: 26px;
-  background: var(--color-fondo);
+  width: 100%;
   max-width: 1200px;
-  margin: 0 auto;
-}
-
-/****************************************************
- * HEADER
- ****************************************************/
-.lista-estudiantes h2 {
-  margin: 0;
-  color: var(--color-principal);
-  font-weight: 800;
-  font-size: 2rem;
-  letter-spacing: -0.5px;
-}
-
-.lista-estudiantes > p {
-  margin: 4px 0 0 0;
-  color: var(--color-text-muted);
-  font-size: 1rem;
-}
-
-/****************************************************
- * TOOLBAR & FILTERS
- ****************************************************/
-.lista-estudiantes .toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.lista-estudiantes .filters {
-  display: flex;
-  gap: 12px;
-}
-
-.lista-estudiantes .filters select {
-  padding: 8px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--color-border);
-  background: var(--color-card-bg);
-  color: var(--color-text);
-  font-size: 0.95rem;
-  outline: none;
-  min-width: 160px;
-  cursor: pointer;
-}
-
-.lista-estudiantes .btn-bulk-delete {
-  display: flex;
-  align-items: center;
-  background: var(--color-danger);
-  color: white;
-  border: none;
-  padding: 8px 16px;
-  border-radius: 8px;
-  cursor: pointer;
-  font-weight: 600;
-  transition: all 0.2s;
-  box-shadow: 0 2px 6px rgba(220, 38, 38, 0.2);
-}
-
-.lista-estudiantes .btn-bulk-delete:hover {
-  background: #b91c1c; /* Darker red */
-  transform: translateY(-1px);
-}
-
-/****************************************************
- * TABLE WRAPPER
- ****************************************************/
-.lista-estudiantes .table-wrap {
-  background: var(--color-card-bg);
-  border-radius: 16px;
-  overflow: hidden;
-  border: 1px solid var(--color-border);
-}
-
-.lista-estudiantes .table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-/****************************************************
- * TABLE HEADERS
- ****************************************************/
-.lista-estudiantes .table thead th {
-  text-align: left;
-  background: var(--color-fondo-alt);
-  color: var(--color-text-label);
-  padding: 16px 18px;
-  font-weight: 700;
-  font-size: 0.92rem;
-  text-transform: uppercase;
-  letter-spacing: 0.7px;
-  border-bottom: 2px solid var(--color-border);
-}
-
-/****************************************************
- * BODY CELLS
- ****************************************************/
-.lista-estudiantes .table tbody td {
-  padding: 16px 18px;
-  border-bottom: 1px solid var(--color-border);
-  color: var(--color-text);
-  font-size: 0.97rem;
-  vertical-align: middle;
-}
-
-/****************************************************
- * ROW HOVER
- ****************************************************/
-.lista-estudiantes .table tbody tr:hover {
-  background: rgba(16, 40, 68, 0.06); /* azul institucional ultra suave */
-  transition: background 0.18s ease;
-}
-
-.lista-estudiantes .table tbody tr:last-child td {
-  border-bottom: none;
-}
-
-.lista-estudiantes .editing-row {
-  background: rgba(37, 99, 235, 0.05) !important;
-}
-
-/****************************************************
- * ACTIONS & INPUTS
- ****************************************************/
-.lista-estudiantes .actions-cell {
-  display: flex;
-  gap: 8px;
-}
-
-.lista-estudiantes .btn-icon {
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  padding: 6px;
-  border-radius: 6px;
-  transition: all 0.2s;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.lista-estudiantes .btn-edit { color: var(--color-principal); }
-.lista-estudiantes .btn-edit:hover { background: rgba(16, 40, 68, 0.1); }
-
-.lista-estudiantes .btn-delete { color: var(--color-danger); }
-.lista-estudiantes .btn-delete:hover { background: var(--color-danger-soft); }
-
-.lista-estudiantes .btn-save { color: #16a34a; }
-.lista-estudiantes .btn-save:hover { background: rgba(22, 163, 74, 0.1); }
-
-.lista-estudiantes .btn-cancel { color: var(--color-text-muted); }
-.lista-estudiantes .btn-cancel:hover { background: rgba(0,0,0,0.05); }
-
-.lista-estudiantes .edit-input {
-  width: 100%;
-  padding: 6px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  font-size: 0.95rem;
-  background: white;
-}
-
-/****************************************************
- * EMPTY STATE
- ****************************************************/
-.lista-estudiantes .table .empty-state {
-  text-align: center;
-  padding: 50px 20px;
-  color: var(--color-text-muted);
-  font-size: 1rem;
-  font-style: italic;
-}
-
-/****************************************************
- * STATUS ERROR
- ****************************************************/
-.lista-estudiantes .status-error {
-  background: var(--color-danger-soft);
-  border: 1px solid var(--color-danger);
-  color: var(--color-danger);
-  padding: 14px 18px;
-  border-radius: 10px;
-  font-size: 0.92rem;
-  font-weight: 600;
-}
-
-/****************************************************
- * BADGES — ESTILO PREMIUM ADMINISTRATIVO
- ****************************************************/
-.lista-estudiantes .badge-grado,
-.lista-estudiantes .badge-seccion,
-.lista-estudiantes .badge-sin-asignar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 48px;
-  padding: 6px 6px;
-  border-radius: 10px; /* más profesional */
-  font-size: 0.9rem;
-  font-weight: 700;
-  letter-spacing: 0.3px;
-}
-
-/* Grado: azul acento más vivo */
-.lista-estudiantes .badge-grado {
-  background: var(--color-accent);
-  color: var(--color-white);
-  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
-}
-
-/* Sección: azul institucional más oscuro */
-.lista-estudiantes .badge-seccion {
-  background: var(--color-principal);
-  color: var(--color-white);
-  box-shadow: 0 2px 6px rgba(16, 40, 68, 0.25);
-}
-
-/* Sin asignar */
-.lista-estudiantes .badge-sin-asignar {
-  background: var(--color-fondo-alt);
-  color: var(--color-text-muted);
-  font-style: italic;
-}
-
-/****************************************************
- * MODAL OVERLAY & CARD
- ****************************************************/
-.lista-estudiantes-modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(15, 23, 42, 0.5); /* Backdrop oscuro */
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 9999;
-  animation: modalFadeIn 0.2s ease-out;
-}
-
-.lista-estudiantes-modal-card {
-  background: var(--color-card-bg);
-  padding: 32px;
-  border-radius: 20px;
-  width: min(440px, 90%);
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
-  display: flex;
+  min-width: 0;
   flex-direction: column;
-  align-items: center;
-  text-align: center;
-  animation: modalSlideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.lista-estudiantes-modal-card h3 {
-  margin: 16px 0 8px;
-  font-size: 1.35rem;
-  color: var(--color-principal);
-  font-weight: 700;
-}
-
-.lista-estudiantes-modal-card p {
-  margin: 0 0 24px;
-  color: var(--color-text);
-  line-height: 1.5;
-  font-size: 1rem;
-}
-
-/* Icono del modal */
-.lista-estudiantes-modal-icon {
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 4px;
-}
-
-.lista-estudiantes-modal-icon.success {
-  background: rgba(16, 185, 129, 0.1);
-  color: #10b981;
-}
-
-.lista-estudiantes-modal-icon.error,
-.lista-estudiantes-modal-icon.confirm {
-  background: rgba(239, 68, 68, 0.1);
-  color: #ef4444;
-}
-
-.lista-estudiantes-modal-icon.warning {
-  background: rgba(245, 158, 11, 0.1);
-  color: #f59e0b;
-}
-
-/* Botones del modal */
-.lista-estudiantes-modal-actions {
-  display: flex;
-  gap: 12px;
-  width: 100%;
-  justify-content: center;
-}
-
-.lista-estudiantes-modal-actions button {
-  padding: 10px 20px;
-  border-radius: 10px;
-  font-weight: 600;
-  border: none;
-  cursor: pointer;
-  transition: transform 0.1s;
-  font-size: 0.95rem;
-}
-
-.lista-estudiantes-modal-actions button:hover {
-  transform: translateY(-1px);
-}
-
-.lista-estudiantes-modal-actions .btn-primary {
-  background: var(--color-principal);
-  color: white;
-}
-
-.lista-estudiantes-modal-actions .btn-danger {
-  background: var(--color-danger);
-  color: white;
-}
-
-.lista-estudiantes-modal-actions .btn-secondary {
-  background: var(--color-fondo-alt);
-  color: var(--color-text);
-  border: 1px solid var(--color-border);
-}
-
-@keyframes modalFadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes modalSlideUp {
-  from { opacity: 0; transform: translateY(20px) scale(0.96); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-/* --- Responsive Móvil --- */
-@media (max-width: 768px) {
-  .lista-estudiantes {
-    padding: 16px;
-  }
-  .lista-estudiantes h2 {
-    font-size: 1.6rem;
-  }
-  .lista-estudiantes .toolbar {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-  }
-  .lista-estudiantes .filters {
-    width: 100%;
-    gap: 10px;
-  }
-  .lista-estudiantes .filters select,
-  .lista-estudiantes .btn-bulk-delete {
-    width: 100%;
-  }
-  .lista-estudiantes .table-wrap {
-    overflow-x: auto;
-  }
-  .lista-estudiantes .table {
-    min-width: max-content;
-  }
-  .lista-estudiantes .table thead th,
-  .lista-estudiantes .table tbody td {
-    padding: 12px;
-    font-size: 0.9rem;
-  }
-}
-
-.lista-estudiantes {
-  max-width: 1200px;
   gap: 18px;
+  margin: 0 auto;
   padding: 2px 0;
   color: #17243b;
   font-family: inherit;
 }
 
-.lista-estudiantes .student-list-heading h2 {
+.lista-estudiantes h2 {
+  margin: 0;
   color: #14213a;
   font-size: clamp(1.55rem, 2.2vw, 1.85rem);
   font-weight: 700;
   letter-spacing: -0.035em;
 }
 
+.lista-estudiantes > p {
+  margin: 4px 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+.lista-estudiantes .status-error {
+  padding: 14px 18px;
+  border: 1px solid var(--color-danger);
+  border-radius: 10px;
+  color: var(--color-danger);
+  background: var(--color-danger-soft);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
 .lista-estudiantes .toolbar {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
 }
 
 .lista-estudiantes .filters {
+  display: flex;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 540px;
   align-items: center;
   gap: 10px;
 }
@@ -454,16 +93,18 @@
   min-width: 155px;
   min-height: 41px;
   padding: 0 30px 0 11px;
-  border-color: #dfe5ee;
+  border: 1px solid #dfe5ee;
   border-radius: 9px;
   color: #46556d;
   background: #fff;
+  cursor: pointer;
   font-family: inherit;
   font-size: 0.81rem;
 }
 
 .lista-estudiantes .filters select:focus {
   border-color: #7798ec;
+  outline: 0;
   box-shadow: 0 0 0 3px rgba(56, 103, 232, 0.12);
 }
 
@@ -512,52 +153,124 @@
   border-color: #f0d7da;
   color: #a64e58;
   background: #fff7f7;
-  box-shadow: none;
 }
 
 .lista-estudiantes .btn-bulk-delete:hover {
   border-color: #e8bec3;
   color: #913b46;
   background: #ffeded;
-  transform: none;
 }
 
 .lista-estudiantes .table-wrap {
   overflow: auto;
-  border-color: #e5eaf2;
+  border: 1px solid #e5eaf2;
   border-radius: 13px;
+  background: #fff;
   box-shadow: 0 3px 12px rgba(29, 48, 79, 0.035);
 }
 
+.lista-estudiantes .table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.lista-estudiantes .table th:nth-child(1) {
+  width: 12%;
+}
+
+.lista-estudiantes .table th:nth-child(2),
+.lista-estudiantes .table th:nth-child(3) {
+  width: 14%;
+}
+
+.lista-estudiantes .table th:nth-child(4) {
+  width: 26%;
+}
+
+.lista-estudiantes .table th:nth-child(5) {
+  width: 9%;
+}
+
+.lista-estudiantes .table th:nth-child(6) {
+  width: 8%;
+}
+
+.lista-estudiantes .table th:nth-child(7) {
+  width: 17%;
+}
+
 .lista-estudiantes .table thead th {
-  padding: 14px 16px;
-  border-bottom-width: 1px;
-  border-bottom-color: #e5eaf2;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 12px 6px;
+  border-bottom: 1px solid #e5eaf2;
   color: #68768d;
   background: #f7f9fc;
+  box-shadow: inset 0 -1px 0 #e5eaf2;
   font-size: 0.72rem;
+  font-weight: 700;
   letter-spacing: 0.045em;
+  text-align: left;
+  text-transform: uppercase;
 }
 
 .lista-estudiantes .table tbody td {
-  padding: 13px 16px;
-  border-bottom-color: #edf0f5;
+  padding: 11px 6px;
+  border-bottom: 1px solid #edf0f5;
   color: #45536b;
   font-size: 0.84rem;
+  vertical-align: middle;
+}
+
+.lista-estudiantes .table tbody td:nth-child(4) {
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.lista-estudiantes .table tbody td:nth-child(2),
+.lista-estudiantes .table tbody td:nth-child(3) {
+  overflow-wrap: break-word;
+}
+
+.lista-estudiantes .table tbody td:first-child:not(.empty-state) {
+  white-space: nowrap;
 }
 
 .lista-estudiantes .table tbody tr:hover {
   background: #f8faff;
 }
 
+.lista-estudiantes .table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.lista-estudiantes .table tbody tr.editing-row {
+  background: rgba(37, 99, 235, 0.05);
+}
+
+.lista-estudiantes .empty-state {
+  padding: 50px 20px;
+  color: #7b8798;
+  font-size: 1rem;
+  font-style: italic;
+  text-align: center;
+}
+
 .lista-estudiantes .badge-grado,
 .lista-estudiantes .badge-seccion,
 .lista-estudiantes .badge-sin-asignar {
-  min-width: 38px;
-  padding: 5px 9px;
+  box-sizing: border-box;
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 6px;
   border: 1px solid transparent;
   border-radius: 999px;
-  box-shadow: none;
   font-size: 0.76rem;
   font-weight: 600;
   letter-spacing: 0;
@@ -582,72 +295,246 @@
 }
 
 .lista-estudiantes .actions-cell {
-  gap: 10px;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
 }
 
-.lista-estudiantes .btn-icon {
-  width: 34px;
-  height: 34px;
-  padding: 7px;
-  border: 1px solid transparent;
+.lista-estudiantes .actions-cell .btn-icon {
+  box-sizing: border-box;
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  align-items: center;
+  justify-content: center;
+  padding: 5px;
+  border: 1px solid #e5eaf2;
+  border-radius: 8px;
   color: #64748b;
-  background: transparent;
+  background: #fff;
+  cursor: pointer;
+  transition: border-color 160ms ease, color 160ms ease, background 160ms ease;
 }
 
-.lista-estudiantes .btn-edit {
-  color: #526b9a;
+.lista-estudiantes .actions-cell .btn-enrollment {
+  color: #2563eb;
 }
 
-.lista-estudiantes .btn-edit:hover {
-  color: #3d5d9c;
-  background: #edf3ff;
+.lista-estudiantes .actions-cell .btn-enrollment:hover {
+  border-color: #bfdbfe;
+  background: #eff6ff;
 }
 
-.lista-estudiantes .btn-delete {
-  color: #bf6872;
+.lista-estudiantes .actions-cell .btn-edit {
+  color: #475569;
 }
 
-.lista-estudiantes .btn-delete:hover {
-  color: #a5414d;
-  background: #fff0f1;
+.lista-estudiantes .actions-cell .btn-edit:hover {
+  border-color: #cbd5e1;
+  color: #1e293b;
+  background: #f1f5f9;
 }
 
-.lista-estudiantes .empty-state {
-  color: #7b8798;
+.lista-estudiantes .actions-cell .btn-delete {
+  color: #dc2626;
+}
+
+.lista-estudiantes .actions-cell .btn-delete:hover {
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.lista-estudiantes .actions-cell .btn-save {
+  color: #15803d;
+}
+
+.lista-estudiantes .actions-cell .btn-save:hover {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+
+.lista-estudiantes .actions-cell .btn-cancel {
+  color: #64748b;
+}
+
+.lista-estudiantes .actions-cell .btn-cancel:hover {
+  border-color: #cbd5e1;
+  background: #f1f5f9;
+}
+
+.lista-estudiantes .edit-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid #d4d7df;
+  border-radius: 6px;
+  color: #263650;
+  background: #fff;
+  font-family: inherit;
+  font-size: 0.82rem;
+}
+
+.lista-estudiantes .edit-input:focus {
+  border-color: #7798ec;
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(56, 103, 232, 0.12);
+}
+
+.lista-estudiantes-modal-overlay {
+  position: fixed;
+  z-index: 9999;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(4px);
+  animation: modalFadeIn 0.2s ease-out;
 }
 
 .lista-estudiantes-modal-card {
   box-sizing: border-box;
-  width: min(440px, calc(100% - 32px));
+  display: flex;
+  width: min(440px, 100%);
+  max-height: calc(100vh - 32px);
+  flex-direction: column;
+  align-items: center;
+  overflow-y: auto;
   padding: 28px;
   border: 1px solid #e8ebf1;
   border-radius: 17px;
+  color: #334155;
+  background: #fff;
+  box-shadow: 0 24px 70px rgba(15, 23, 42, 0.2);
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  text-align: center;
+  animation: modalSlideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .lista-estudiantes-modal-card h3 {
+  margin: 16px 0 8px;
   color: #17243b;
   font-size: 1.15rem;
+  font-weight: 700;
 }
 
 .lista-estudiantes-modal-card p {
-  margin-bottom: 20px;
+  margin: 0 0 20px;
   color: #64748b;
   font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.lista-estudiantes-modal-icon {
+  display: flex;
+  width: 64px;
+  height: 64px;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+  border-radius: 50%;
+}
+
+.lista-estudiantes-modal-icon.success,
+.lista-estudiantes-modal-icon.code {
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.lista-estudiantes-modal-icon.error,
+.lista-estudiantes-modal-icon.confirm {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.lista-estudiantes-modal-icon.warning {
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.student-enrollment-code {
+  display: grid;
+  width: 100%;
+  justify-items: center;
+  gap: 12px;
+  margin: -4px 0 22px;
+  padding: 18px;
+  box-sizing: border-box;
+  border: 1px solid #dfe7f5;
+  border-radius: 12px;
+  background: #f7f9fd;
+}
+
+.student-enrollment-code strong {
+  color: #20365b;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 1.65rem;
+  letter-spacing: 0.12em;
+}
+
+.student-enrollment-code button {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid #d5deed;
+  border-radius: 8px;
+  color: #344967;
+  background: #fff;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.student-enrollment-code button:hover {
+  background: #eff4fb;
+}
+
+.student-enrollment-code small {
+  color: #a5414d;
+  font-size: 0.75rem;
+  line-height: 1.4;
 }
 
 .lista-estudiantes-modal-actions {
+  display: flex;
+  width: 100%;
+  justify-content: center;
   gap: 10px;
 }
 
 .lista-estudiantes-modal-actions button {
   min-height: 40px;
   flex: 1;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  cursor: pointer;
   font-family: inherit;
   font-size: 0.82rem;
+  font-weight: 600;
+  transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.lista-estudiantes-modal-actions button:hover {
+  transform: translateY(-1px);
+}
+
+.lista-estudiantes-modal-actions .btn-primary {
+  color: #fff;
+  background: #3867e8;
+}
+
+.lista-estudiantes-modal-actions .btn-primary:hover {
+  background: #2e59d0;
 }
 
 .lista-estudiantes-modal-actions .btn-danger {
+  color: #fff;
   background: #c95561;
 }
 
@@ -655,13 +542,50 @@
   background: #ad414d;
 }
 
+.lista-estudiantes-modal-actions .btn-secondary {
+  border-color: #d7dfeb;
+  color: #475569;
+  background: #fff;
+}
+
+.lista-estudiantes-modal-actions .btn-secondary:hover {
+  background: #f5f7fa;
+}
+
+.lista-estudiantes .toolbar-actions button:focus-visible,
+.lista-estudiantes .actions-cell .btn-icon:focus-visible,
+.lista-estudiantes .student-enrollment-code button:focus-visible {
+  outline: 3px solid rgba(56, 103, 232, 0.45);
+  outline-offset: 2px;
+}
+
+@keyframes modalFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modalSlideUp {
+  from { opacity: 0; transform: translateY(20px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (max-width: 960px) {
+  .lista-estudiantes .table {
+    min-width: 900px;
+  }
+}
+
 @media (max-width: 768px) {
-  .lista-estudiantes {
-    padding: 2px 0;
+  .lista-estudiantes .toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
   }
 
   .lista-estudiantes .filters {
     display: grid;
+    width: 100%;
+    flex: none;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -671,16 +595,12 @@
   }
 
   .lista-estudiantes .filters select {
+    width: 100%;
     min-width: 0;
   }
 
   .lista-estudiantes .toolbar-actions {
     width: 100%;
-    justify-content: flex-end;
-  }
-
-  .lista-estudiantes .toolbar-actions .btn-bulk-delete {
-    width: auto;
   }
 }
 
@@ -696,5 +616,15 @@
   .lista-estudiantes .toolbar-actions {
     flex-direction: column-reverse;
     align-items: stretch;
+  }
+
+  .lista-estudiantes .toolbar-actions button {
+    width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .lista-estudiantes-modal-card {
+    padding: 22px;
   }
 }

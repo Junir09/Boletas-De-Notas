@@ -56,11 +56,11 @@
   font-weight: 600;
 }
 
-.registrar-docentes .field input {
+.registrar-docentes .field input,
+.registrar-docentes .field textarea {
   box-sizing: border-box;
   width: 100%;
   min-height: 43px;
-  padding: 0 12px;
   border: 1px solid #dfe5ee;
   border-radius: 9px;
   color: #263650;
@@ -70,17 +70,31 @@
   transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 
-.registrar-docentes .field input::placeholder {
+.registrar-docentes .field input {
+  padding: 0 12px;
+}
+
+.registrar-docentes .field textarea {
+  min-height: 104px;
+  padding: 10px 12px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.registrar-docentes .field input::placeholder,
+.registrar-docentes .field textarea::placeholder {
   color: #9aa5b5;
 }
 
-.registrar-docentes .field input:focus {
+.registrar-docentes .field input:focus,
+.registrar-docentes .field textarea:focus {
   border-color: #7798ec;
   outline: 0;
   box-shadow: 0 0 0 3px rgba(56, 103, 232, 0.12);
 }
 
-.registrar-docentes .field input[aria-invalid="true"] {
+.registrar-docentes .field input[aria-invalid="true"],
+.registrar-docentes .field textarea[aria-invalid="true"] {
   border-color: #dc7180;
 }
 
@@ -126,6 +140,10 @@
   transform: translateY(-1px);
   background: #2e59d0;
   box-shadow: 0 5px 13px rgba(56, 103, 232, 0.18);
+}
+
+.registrar-docentes button:not(:disabled):active {
+  transform: translateY(0) scale(0.98);
 }
 
 .registrar-docentes button:disabled {

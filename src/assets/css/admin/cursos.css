@@ -5,10 +5,11 @@
   padding: 24px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 18px;
   background: var(--color-fondo);
-  max-width: 1000px;
+  max-width: 1240px;
   margin: 0 auto;
+  color: #263650;
 }
 
 /****************************************************
@@ -115,38 +116,6 @@
   color: var(--color-text-muted);
   font-size: 0.9rem;
   font-weight: 700;
-}
-
-.competency-create {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-}
-
-.competency-create .field {
-  flex: 1;
-  min-width: 0;
-}
-
-.competency-create input {
-  width: 100%;
-  padding: 11px 14px;
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  background: var(--color-card-bg);
-  color: var(--color-text);
-  font: inherit;
-}
-
-.competency-create input:focus {
-  outline: none;
-  border-color: var(--color-accent);
-  box-shadow: var(--shadow-focus);
-}
-
-.competency-create button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
 }
 
 /****************************************************
@@ -300,50 +269,8 @@
   to { opacity: 1; }
 }
 
-/* --- Responsive Móvil --- */
-@media (max-width: 768px) {
-  .cursos {
-    padding: 16px;
-  }
-  .cursos h2 {
-    font-size: 1.6rem;
-  }
-  .cursos h3 {
-    font-size: 1.1rem;
-  }
-  .cursos .actions {
-    flex-wrap: wrap;
-  }
-  .cursos .actions-row {
-    gap: 10px;
-  }
-  .competency-create {
-    align-items: stretch;
-    flex-direction: column;
-  }
-  .cursos button {
-    width: 100%;
-  }
-  .cursos .table {
-    overflow-x: auto;
-  }
-  .cursos .table table {
-    min-width: max-content;
-  }
-  .cursos .table thead th,
-  .cursos .table tbody td {
-    padding: 12px;
-    font-size: 0.9rem;
-  }
-  .cursos .inline-actions {
-    flex-wrap: wrap;
-  }
-  .cursos .inline-actions button {
-    width: 100%;
-  }
-}
-
 .cursos .modal-card {
+  box-sizing: border-box;
   background: var(--color-card-bg);
   padding: 28px 32px;
   border-radius: 16px;
@@ -387,12 +314,6 @@
   padding: 12px 16px;
   border-radius: 10px;
   font-size: 0.9rem;
-}
-
-.cursos {
-  max-width: 1240px;
-  gap: 18px;
-  color: #263650;
 }
 
 .cursos > h2 {
@@ -695,30 +616,6 @@
   }
 }
 
-@media (max-width: 768px) {
-  .cursos .course-card {
-    gap: 14px;
-    padding: 17px;
-  }
-
-  .cursos .course-create-section .actions button,
-  .cursos .course-assignment-section .actions button {
-    width: 100%;
-  }
-
-  .cursos .course-list-section .table,
-  .cursos .course-assignment-section .table,
-  .cursos .course-competency-section .table {
-    overflow-x: auto;
-  }
-
-  .cursos .course-list-section table,
-  .cursos .course-assignment-section table,
-  .cursos .course-competency-section table {
-    min-width: 560px;
-  }
-}
-
 @media (max-width: 560px) {
   .course-classification-controls {
     grid-template-columns: minmax(0, 1fr);
@@ -818,12 +715,65 @@
 }
 
 @media (max-width: 768px) {
-  .cursos .course-competency-section .competency-create {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: end;
+  .cursos {
+    padding: 16px;
   }
 
-  .cursos .course-competency-section .competency-create > button {
-    width: auto;
+  .cursos .actions {
+    flex-wrap: wrap;
   }
+
+  .cursos .actions-row {
+    gap: 10px;
+  }
+
+  .cursos button {
+    width: 100%;
+  }
+
+  .cursos .table {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .cursos .table table {
+    min-width: max-content;
+  }
+
+  .cursos .inline-actions {
+    flex-wrap: wrap;
+  }
+
+  .cursos .inline-actions button {
+    width: 100%;
+  }
+
+  .cursos .course-card {
+    gap: 14px;
+    padding: 17px;
+  }
+
+  .cursos .course-create-section .actions button,
+  .cursos .course-assignment-section .actions button {
+    width: 100%;
+  }
+
+  .cursos .course-list-section .table,
+  .cursos .course-assignment-section .table,
+  .cursos .course-competency-section .table {
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .cursos .course-list-section .table table,
+  .cursos .course-assignment-section .table table,
+  .cursos .course-competency-section .table table {
+    min-width: 560px;
+  }
+
 }

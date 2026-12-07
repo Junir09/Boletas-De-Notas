@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import '../assets/css/docente/cursos.css';
-import { api } from '../api';
+import { api, getAuthDni } from '../api';
 import { ArrowRight, UsersRound } from 'lucide-react';
 
 export default function Cursos({ docente = null, cursos = [], loading = false, asignaciones = {}, onIrBoletas }) {
@@ -56,7 +56,7 @@ export default function Cursos({ docente = null, cursos = [], loading = false, a
     setModalOpen(true);
     setModalLoading(true);
     try {
-      const dni = localStorage.getItem('dni') || '';
+      const dni = getAuthDni();
       const resp = await fetch(api(`/api/docentes/${dni}/cursos/${curso.id}/estudiantes`));
       const json = await resp.json();
       setModalAlumnos(json.ok && Array.isArray(json.data) ? json.data : []);

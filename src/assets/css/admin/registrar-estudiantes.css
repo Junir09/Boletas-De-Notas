@@ -115,13 +115,20 @@
   transition: background 160ms ease, box-shadow 160ms ease, transform 160ms ease;
 }
 
-.registrar-estudiantes button:hover {
+.registrar-estudiantes button:hover:not(:disabled) {
   background: #2e59d0;
   box-shadow: 0 5px 13px rgba(56, 103, 232, 0.18);
 }
 
-.registrar-estudiantes button:active {
+.registrar-estudiantes button:not(:disabled):active {
   transform: translateY(1px);
+}
+
+.registrar-estudiantes button:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+  box-shadow: none;
+  transform: none;
 }
 
 .registrar-estudiantes button:focus-visible {
@@ -175,11 +182,16 @@
   line-height: 1.45;
 }
 
-.registrar-estudiantes .template-actions,
-.registrar-estudiantes .actions-row {
+.registrar-estudiantes .template-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 9px;
+}
+
+.registrar-estudiantes .actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .registrar-estudiantes .template-button {
@@ -211,13 +223,18 @@
   color: #30425f;
   background: #fbfcff;
   text-align: center;
-  transition: border-color 160ms ease, background 160ms ease;
+  transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease;
 }
 
 .registrar-estudiantes .file-input:hover,
 .registrar-estudiantes .file-input.is-dragging {
   border-color: #7798ec;
   background: #f3f6ff;
+}
+
+.registrar-estudiantes .file-input:focus-within {
+  border-color: #7798ec;
+  box-shadow: 0 0 0 3px rgba(56, 103, 232, 0.1);
 }
 
 .registrar-estudiantes .file-input > strong {
@@ -252,10 +269,6 @@
   display: none;
 }
 
-.registrar-estudiantes .actions-row {
-  gap: 10px;
-}
-
 .registrar-estudiantes .modal-overlay {
   position: fixed;
   z-index: 999;
@@ -267,6 +280,7 @@
 }
 
 .registrar-estudiantes .modal-card {
+  box-sizing: border-box;
   width: min(360px, 92%);
   padding: 26px 28px;
   border-radius: 14px;

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { api } from '../api';
+import { api, saveAuthSession } from '../api';
 import '../assets/css/login.css';
 import logoDefault from '../assets/images/logo.png';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
@@ -43,6 +43,17 @@ function LoginAvanzado({ onSuccess }) {
     }
   };
 
+  const guardarSesion = (token, dni) => {
+    try {
+      saveAuthSession(token, dni);
+      return true;
+    } catch (storageError) {
+      console.error('No se pudo guardar la sesión de esta pestaña.', storageError);
+      setError('No se pudo guardar la sesión en esta pestaña. Revisa la configuración del navegador.');
+      return false;
+    }
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (loading) return;
@@ -74,7 +85,7 @@ function LoginAvanzado({ onSuccess }) {
           setError(data.error || 'Credenciales de administrador inválidas');
           return;
         }
-        localStorage.setItem('authToken', data.token);
+        if (!guardarSesion(data.token)) return;
         onSuccess('/administrador');
         return;
       }
@@ -89,8 +100,7 @@ function LoginAvanzado({ onSuccess }) {
         setError(data.error || 'Credenciales inválidas');
         return;
       }
-      localStorage.setItem('dni', u);
-      localStorage.setItem('authToken', data.token);
+      if (!guardarSesion(data.token, u)) return;
       const managementRoles = ['coordinacion', 'secretaria', 'subdireccion'];
       onSuccess(managementRoles.includes(data.role) ? '/administrador' : '/docente');
     } catch (requestError) {

@@ -21,9 +21,6 @@
   --color-danger-soft: rgba(226, 85, 85, 0.15);
   --color-error: #ef4444;
   --color-success: #10b981;
-  --color-sidebar-bg: #0f1b36;
-  --color-sidebar-text: #e8edf5;
-  --color-sidebar-muted: #cbd5e1;
   --shadow-weak: 0 4px 14px rgba(0, 0, 0, 0.05);
   --shadow-strong: 0 8px 24px rgba(0, 0, 0, 0.15);
   --shadow-focus: 0 0 0 3px rgba(37, 99, 235, 0.18);
@@ -192,8 +189,6 @@ body {
 
 .funcion-card:hover {
   transform: translateY(-2px);
-  border-color: #c9d6ee;
-  box-shadow: 0 9px 22px rgba(29, 48, 79, 0.08);
 }
 
 .admin-content .funcion-card {
@@ -213,6 +208,10 @@ body {
 .funcion-card:focus-visible {
   outline: 3px solid rgba(56, 103, 232, 0.28);
   outline-offset: 2px;
+}
+
+.funcion-card:active {
+  transform: translateY(0) scale(0.99);
 }
 
 .funcion-icon {
@@ -289,6 +288,10 @@ body {
     grid-template-columns: 1fr;
   }
 
+  .admin-sidebar {
+    width: auto;
+  }
+
   .admin-content {
     padding: 25px 20px;
     overflow: visible;
@@ -318,5 +321,9 @@ body {
   .funcion-card,
   .funcion-card-link > span {
     transition: none;
+  }
+
+  .funcion-card:active {
+    transform: none;
   }
 }

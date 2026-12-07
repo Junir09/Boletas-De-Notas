@@ -2,24 +2,15 @@
  * LISTA DOCENTES — ESTILO INSTITUCIONAL DINÁMICO
  ****************************************************/
 .lista-docentes {
-  padding: 28px;
+  padding: 2px 0;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 18px;
   background: var(--color-fondo);
   max-width: 1200px;
   margin: 0 auto;
-}
-
-/****************************************************
- * HEADER
- ****************************************************/
-.lista-docentes h2 {
-  margin: 0;
-  font-size: 1.9rem;
-  font-weight: 700;
-  color: var(--color-principal);
-  letter-spacing: 0.3px;
+  color: #17243b;
+  font-family: inherit;
 }
 
 .lista-docentes > p {
@@ -27,101 +18,8 @@
   color: var(--color-text-muted);
 }
 
-/****************************************************
- * TABLA
- ****************************************************/
-.lista-docentes .table-wrap {
-  background: var(--color-card-bg);
-  border-radius: 14px;
-  border: 1px solid var(--color-border);
-  box-shadow: var(--shadow-weak);
-  overflow: visible;
-  transition: box-shadow 0.25s ease;
-}
-
 .lista-docentes .table-wrap:hover {
   box-shadow: var(--shadow-strong);
-}
-
-.lista-docentes table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.lista-docentes thead th {
-  background: linear-gradient(
-    to bottom,
-    var(--color-fondo-alt),
-    rgba(0,0,0,0.02)
-  );
-  color: var(--color-text-label);
-  font-size: 0.85rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  padding: 14px 16px;
-  border-bottom: 2px solid var(--color-border);
-}
-
-.lista-docentes tbody td {
-  padding: 14px 16px;
-  font-size: 0.95rem;
-  color: var(--color-text);
-  border-bottom: 1px solid var(--color-border);
-  vertical-align: middle;
-  transition: background 0.2s ease;
-}
-
-.lista-docentes tbody tr:hover {
-  background: var(--color-fondo-alt);
-}
-
-.lista-docentes .empty-state {
-  text-align: center;
-  padding: 40px;
-  color: var(--color-text-muted);
-  font-style: italic;
-}
-
-/****************************************************
- * INPUT EDICIÓN
- ****************************************************/
-.lista-docentes .edit-input {
-  width: 100%;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--color-border);
-  background: var(--color-white);
-  font-size: 0.9rem;
-  transition: border 0.2s ease, box-shadow 0.2s ease;
-}
-
-.lista-docentes .edit-input:focus {
-  outline: none;
-  border-color: var(--color-principal);
-  box-shadow: 0 0 0 2px rgba(0,0,0,0.06);
-}
-
-/****************************************************
- * INLINE CURSOS
- ****************************************************/
-.lista-docentes .inline-actions {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.lista-docentes .inline-actions span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 12px;
-  background: var(--color-white);
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  font-size: 0.8rem;
-  color: var(--color-text);
-  box-shadow: 0 1px 3px rgba(0,0,0,0.05);
 }
 
 .lista-docentes .inline-actions span button {
@@ -218,30 +116,6 @@
   box-shadow: 0 10px 22px rgba(0,0,0,0.25);
 }
 
-/* --- Responsive Móvil --- */
-@media (max-width: 768px) {
-  .lista-docentes {
-    padding: 16px;
-  }
-  .lista-docentes h2 {
-    font-size: 1.5rem;
-  }
-  .lista-docentes .table-wrap {
-    overflow-x: auto;
-  }
-  .lista-docentes table {
-    min-width: max-content;
-  }
-  .lista-docentes thead th,
-  .lista-docentes tbody td {
-    padding: 12px;
-    font-size: 0.9rem;
-  }
-  .lista-docentes .inline-actions {
-    gap: 6px;
-  }
-}
-
 /* Cancelar */
 .lista-docentes .btn-cancel {
   background: var(--color-fondo-alt);
@@ -259,38 +133,10 @@
 /****************************************************
  * DROPDOWN DE ACCIONES
  ****************************************************/
-.lista-docentes .dropdown-wrapper {
-  position: relative;
-}
-
-.lista-docentes .btn-menu {
-  background: var(--color-fondo-alt);
-  border: 1px solid var(--color-border);
-  padding: 8px;
-  border-radius: 8px;
-}
-
-.lista-docentes .btn-menu:hover {
-  background: var(--color-border);
-}
-
 .lista-docentes .dropdown-backdrop {
   position: fixed;
   inset: 0;
   z-index: 998;
-}
-
-.lista-docentes .dropdown-menu-inline {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  background: var(--color-card-bg);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  box-shadow: var(--shadow-strong);
-  min-width: 200px;
-  z-index: 999;
-  animation: dropdownIn 0.2s ease;
 }
 
 @keyframes dropdownIn {
@@ -303,28 +149,6 @@
     transform: translateY(0) scale(1);
   }
 }
-
-.lista-docentes .dropdown-menu-inline button {
-  width: 100%;
-  padding: 12px 16px;
-  background: transparent;
-  border: none;
-  text-align: left;
-  font-size: 0.9rem;
-  display: flex;
-  gap: 10px;
-  align-items: center;
-}
-
-.lista-docentes .dropdown-menu-inline button:hover {
-  background: var(--color-fondo-alt);
-}
-
-.lista-docentes .dropdown-menu-inline button.btn-danger {
-  color: var(--color-danger);
-}
-
-
 
 /****************************************************
  * MODAL — ASIGNACIÓN DE CURSOS (MEJORADO)
@@ -341,6 +165,7 @@
 }
 
 .lista-docentes .modal-card {
+  box-sizing: border-box;
   background: var(--color-card-bg);
   padding: 30px 32px;
   border-radius: 18px;
@@ -365,6 +190,7 @@
   font-size: 1.5rem;
   font-weight: 700;
   color: var(--color-principal);
+  text-align: center;
 }
 
 /* Cursos dentro del modal */
@@ -394,23 +220,6 @@
   align-items: center;
   margin-top: 26px;
   gap: 12px; /* Added gap for better spacing */
-}
-
-.lista-docentes .modal-actions button:first-child {
-  background: transparent;
-  border: none;
-  color: var(--color-text-muted);
-  font-weight: 600;
-}
-
-.lista-docentes .modal-actions button:last-child {
-  background: var(--color-principal);
-  color: var(--color-white);
-  border: none;
-  padding: 10px 22px;
-  border-radius: 10px;
-  font-weight: 600;
-  box-shadow: 0 8px 18px rgba(0,0,0,0.25);
 }
 
 /****************************************************
@@ -495,6 +304,10 @@
  * BOTÓN "ASIGNAR SELECCIONADOS" (PRINCIPAL MODAL)
  ****************************************************/
 .lista-docentes .modal-actions button:last-child {
+  border: none;
+  padding: 10px 22px;
+  border-radius: 10px;
+  font-weight: 600;
   background: linear-gradient(
     to bottom,
     var(--color-principal),
@@ -554,22 +367,8 @@
   margin-bottom: 24px;
 }
 
-.lista-docentes .modal-card h4 {
-  text-align: center;
-}
-
-
-
 .lista-docentes .btn-primary {
   width: 100%; /* Full width for single action */
-}
-
-.lista-docentes {
-  max-width: 1200px;
-  gap: 18px;
-  padding: 2px 0;
-  color: #17243b;
-  font-family: inherit;
 }
 
 .lista-docentes .teacher-list-heading h2 {
@@ -665,6 +464,7 @@
   border-radius: 13px;
   background: #fff;
   box-shadow: 0 3px 12px rgba(29, 48, 79, 0.035);
+  transition: box-shadow 0.25s ease;
 }
 
 .lista-docentes .table {
@@ -685,8 +485,10 @@
   color: #68768d;
   background: #f7f9fc;
   font-size: 0.7rem;
+  font-weight: 700;
   letter-spacing: 0.045em;
   text-align: left;
+  text-transform: uppercase;
 }
 
 .lista-docentes .table thead th.actions-heading {
@@ -700,6 +502,8 @@
   font-size: 0.81rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
+  vertical-align: middle;
+  transition: background 0.2s ease;
 }
 
 .lista-docentes .table tbody tr:last-child td {
@@ -727,16 +531,24 @@
 }
 
 .lista-docentes .inline-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 7px;
   min-width: 0;
 }
 
 .lista-docentes .inline-actions > span {
+  display: inline-flex;
   max-width: 100%;
+  align-items: center;
+  gap: 6px;
   padding: 4px 9px;
-  border-color: #e6ebf2;
+  border: 1px solid #e6ebf2;
+  border-radius: 999px;
   color: #59677d;
   background: #f9fafc;
+  font-size: 0.8rem;
   box-shadow: none;
   overflow-wrap: anywhere;
 }
@@ -747,12 +559,19 @@
 }
 
 .lista-docentes .inline-actions > button[title] {
+  display: flex;
   flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
   width: 30px;
   height: 30px;
-  border-color: #e2e8f1;
+  padding: 0;
+  border: 1px solid #e2e8f1;
+  border-radius: 50%;
   color: #687895;
   background: #fff;
+  cursor: pointer;
+  transition: all 0.2s ease;
   box-shadow: none;
 }
 
@@ -769,8 +588,18 @@
   width: 100%;
   min-width: 0;
   padding: 8px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-white);
   font-family: inherit;
   font-size: 0.8rem;
+  transition: border 0.2s ease, box-shadow 0.2s ease;
+}
+
+.lista-docentes .edit-input:focus {
+  outline: none;
+  border-color: var(--color-principal);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.06);
 }
 
 .lista-docentes .edit-actions {
@@ -798,6 +627,7 @@
 }
 
 .lista-docentes .dropdown-wrapper {
+  position: relative;
   display: flex;
   justify-content: center;
 }
@@ -822,20 +652,33 @@
 }
 
 .lista-docentes .dropdown-menu-inline {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 999;
   min-width: 210px;
+  border: 1px solid #e4e9f1;
+  border-radius: 11px;
+  background: var(--color-card-bg);
+  box-shadow: var(--shadow-strong);
+  animation: dropdownIn 0.2s ease;
   overflow: hidden;
   padding: 5px;
-  border-color: #e4e9f1;
-  border-radius: 11px;
 }
 
 .lista-docentes .dropdown-menu-inline button {
+  display: flex;
+  width: 100%;
   gap: 9px;
   padding: 10px 11px;
+  border: none;
   border-radius: 7px;
   color: #45536b;
+  background: transparent;
   cursor: pointer;
   font-size: 0.79rem;
+  text-align: left;
+  align-items: center;
 }
 
 .lista-docentes .dropdown-menu-inline button:hover {
@@ -852,10 +695,21 @@
   background: #fff0f1;
 }
 
+.lista-docentes .btn-register-teacher:focus-visible,
+.lista-docentes .btn-menu:focus-visible,
+.lista-docentes .dropdown-menu-inline button:focus-visible,
+.lista-docentes .inline-actions > button[title]:focus-visible,
+.lista-docentes .edit-actions .btn-save:focus-visible,
+.lista-docentes .edit-actions .btn-cancel:focus-visible {
+  outline: 3px solid rgba(56, 103, 232, 0.45);
+  outline-offset: 2px;
+}
+
 .lista-docentes .empty-state {
   padding: 36px 16px;
   color: #7b8798;
   font-size: 0.86rem;
+  font-style: italic;
   text-align: center;
 }
 

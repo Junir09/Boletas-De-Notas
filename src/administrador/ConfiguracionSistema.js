@@ -6,6 +6,8 @@ import { ajustarCalendarioBimestres, crearBimestres } from './calendarioEscolar'
 
 const TITULO_BIENVENIDA_PREDETERMINADO = 'Bienvenido al Sistema de Boletas de Notas';
 const TITULO_BIENVENIDA_ANTERIOR = 'Bienvenidos Al Sistema de Boletas De Notas';
+const BREVO_SMTP_HOST = 'smtp-relay.brevo.com';
+const BREVO_SMTP_PORT = '2525';
 
 const formatearFecha = (fecha) => {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(fecha || ''));
@@ -36,6 +38,18 @@ function ConfiguracionSistema() {
   const [modularCode, setModularCode] = useState('');
   const [directorName, setDirectorName] = useState('');
   const [status, setStatus] = useState('');
+  const [emailSettings, setEmailSettings] = useState({
+    smtpHost: BREVO_SMTP_HOST,
+    smtpPort: BREVO_SMTP_PORT,
+    smtpUser: '',
+    senderEmail: '',
+    senderName: '',
+    smtpPassword: ''
+  });
+  const [emailConfigured, setEmailConfigured] = useState(false);
+  const [emailSettingsLoading, setEmailSettingsLoading] = useState(false);
+  const [emailSettingsSaving, setEmailSettingsSaving] = useState(false);
+  const [emailSettingsStatus, setEmailSettingsStatus] = useState('');
   const [dateDrafts, setDateDrafts] = useState({});
   const [periodStatusModal, setPeriodStatusModal] = useState(null);
   const [periodStatusLoading, setPeriodStatusLoading] = useState(false);
@@ -78,6 +92,31 @@ function ConfiguracionSistema() {
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const cropperContainerRef = useRef(null);
 
+  const cargarConfiguracionCorreo = async () => {
+    setEmailSettingsLoading(true);
+    try {
+      const response = await fetch(api('/api/configuracion/correo'));
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        throw new Error(result.error || 'No se pudo cargar la configuración de correo.');
+      }
+      const data = result.data || {};
+      setEmailSettings({
+        smtpHost: data.smtp_host || BREVO_SMTP_HOST,
+        smtpPort: String(data.smtp_port || BREVO_SMTP_PORT),
+        smtpUser: data.smtp_user || '',
+        senderEmail: data.sender_email || '',
+        senderName: data.sender_name || '',
+        smtpPassword: ''
+      });
+      setEmailConfigured(Boolean(data.password_configured));
+    } catch (error) {
+      setEmailSettingsStatus(error.message || 'No se pudo cargar la configuración de correo.');
+    } finally {
+      setEmailSettingsLoading(false);
+    }
+  };
+
   useEffect(() => {
     try {
       const cfg = JSON.parse(localStorage.getItem('config') || '{}');
@@ -101,6 +140,7 @@ function ConfiguracionSistema() {
     cargarGrados();
     cargarSecciones();
     cargarAniosEscolares();
+    cargarConfiguracionCorreo();
   }, []);
 
   useEffect(() => {
@@ -563,6 +603,37 @@ function ConfiguracionSistema() {
     }
   };
 
+  const guardarConfiguracionCorreo = async (event) => {
+    event.preventDefault();
+    setEmailSettingsSaving(true);
+    setEmailSettingsStatus('');
+    try {
+      const response = await fetch(api('/api/configuracion/correo'), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          smtp_host: emailSettings.smtpHost.trim(),
+          smtp_port: Number(emailSettings.smtpPort),
+          smtp_user: emailSettings.smtpUser.trim(),
+          sender_email: emailSettings.senderEmail.trim(),
+          sender_name: emailSettings.senderName.trim(),
+          smtp_password: emailSettings.smtpPassword
+        })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        throw new Error(result.error || 'No se pudo guardar la configuración de correo.');
+      }
+      setEmailConfigured(true);
+      setEmailSettings((current) => ({ ...current, smtpPassword: '' }));
+      setEmailSettingsStatus('Configuración de correo guardada.');
+    } catch (error) {
+      setEmailSettingsStatus(error.message || 'No se pudo guardar la configuración de correo.');
+    } finally {
+      setEmailSettingsSaving(false);
+    }
+  };
+
   const limpiarLogo = () => setLogoDataUrl('');
 
   // === GRADOS ===
@@ -750,6 +821,114 @@ function ConfiguracionSistema() {
         <div className="actions actions-space">
           <button type="button" onClick={guardar}>Guardar configuración</button>
         </div>
+      </section>
+
+      <section className="system-settings-card config-card">
+        <div className="email-settings-heading">
+          <div>
+            <h3>Correo para códigos de acceso con Brevo</h3>
+            <p>Servidor smtp-relay.brevo.com y puerto 2525 para Render Free. Usa el login y la SMTP key de Brevo, no una API key. El remitente debe estar verificado en Brevo.</p>
+          </div>
+          <button
+            type="button"
+            className="configuracion-email-provider"
+            onClick={() => setEmailSettings((current) => ({
+              ...current,
+              smtpHost: BREVO_SMTP_HOST,
+              smtpPort: BREVO_SMTP_PORT
+            }))}
+          >
+            Usar Brevo
+          </button>
+        </div>
+        <form onSubmit={guardarConfiguracionCorreo}>
+          <div className="field-row">
+            <div className="field">
+              <label htmlFor="smtp-host">Servidor SMTP</label>
+              <input
+                id="smtp-host"
+                type="text"
+                value={emailSettings.smtpHost}
+                onChange={(event) => setEmailSettings({ ...emailSettings, smtpHost: event.target.value })}
+                placeholder={BREVO_SMTP_HOST}
+                autoComplete="off"
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="smtp-port">Puerto</label>
+              <input
+                id="smtp-port"
+                type="number"
+                min="1"
+                max="65535"
+                value={emailSettings.smtpPort}
+                onChange={(event) => setEmailSettings({ ...emailSettings, smtpPort: event.target.value })}
+                required
+              />
+            </div>
+          </div>
+          <div className="field-row">
+            <div className="field">
+              <label htmlFor="smtp-user">Login SMTP de Brevo</label>
+              <input
+                id="smtp-user"
+                type="text"
+                value={emailSettings.smtpUser}
+                onChange={(event) => setEmailSettings({ ...emailSettings, smtpUser: event.target.value })}
+                placeholder="El login mostrado en la página SMTP de Brevo"
+                autoComplete="username"
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="smtp-sender-email">Remitente verificado en Brevo</label>
+              <input
+                id="smtp-sender-email"
+                type="email"
+                value={emailSettings.senderEmail}
+                onChange={(event) => setEmailSettings({ ...emailSettings, senderEmail: event.target.value })}
+                placeholder="boletas@tudominio.edu"
+                required
+              />
+            </div>
+          </div>
+          <div className="field-row">
+            <div className="field">
+              <label htmlFor="smtp-sender-name">Nombre remitente</label>
+              <input
+                id="smtp-sender-name"
+                type="text"
+                maxLength={150}
+                value={emailSettings.senderName}
+                onChange={(event) => setEmailSettings({ ...emailSettings, senderName: event.target.value })}
+                placeholder="Sistema de Boletas"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="smtp-password">SMTP key de Brevo</label>
+              <input
+                id="smtp-password"
+                type="password"
+                value={emailSettings.smtpPassword}
+                onChange={(event) => setEmailSettings({ ...emailSettings, smtpPassword: event.target.value })}
+                placeholder={emailConfigured ? 'Dejar vacío para conservarla' : 'SMTP key (no API key)'}
+                autoComplete="new-password"
+                required={!emailConfigured}
+              />
+            </div>
+          </div>
+          {emailSettingsStatus && (
+            <p className={emailSettingsStatus.includes('guardada') ? 'configuracion-email-success' : 'configuracion-email-error'} role="status">
+              {emailSettingsStatus}
+            </p>
+          )}
+          <div className="actions actions-space">
+            <button type="submit" disabled={emailSettingsLoading || emailSettingsSaving}>
+              {emailSettingsSaving ? 'Guardando…' : 'Guardar correo de acceso'}
+            </button>
+          </div>
+        </form>
       </section>
 
       <section className="school-year-section">

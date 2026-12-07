@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import '../assets/css/docente/boletas.css';
-import { api } from '../api';
+import { api, getAuthDni } from '../api';
 import { agruparActividadesPorCompetencia, promedioAnual, promedioDeActividades, redondearNota } from './promedios';
 import { Calculator, Plus, Save, Trash2 } from 'lucide-react';
 
@@ -43,7 +43,7 @@ export default function Boletas({ seleccion }) {
   const cargarAlumnos = useCallback(async () => {
     setLoading(true);
     try {
-      const dni = localStorage.getItem('dni') || '';
+      const dni = getAuthDni();
       const qs = `?grado_id=${seleccion.gradoId}` + (seleccion.seccionId ? `&seccion_id=${seleccion.seccionId}` : '');
       const resp = await fetch(api(`/api/docentes/${dni}/cursos/${seleccion.cursoId}/estudiantes${qs}`));
       const json = await resp.json();

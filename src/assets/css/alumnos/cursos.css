@@ -94,6 +94,7 @@
 
 .curso-card-accent {
   display: block;
+  width: 100%;
   height: 5px;
   flex: 0 0 auto;
   background: linear-gradient(90deg, #3867e8, #7898f2);
@@ -194,6 +195,7 @@
 }
 
 .cursos-empty-state {
+  grid-column: 1 / -1;
   padding: 38px 24px;
   border: 1px dashed #d8e0ec;
   border-radius: 14px;
@@ -235,5 +237,23 @@
 
   .curso-card {
     min-height: 198px;
+  }
+}
+
+@media (max-width: 520px) {
+  .cursos-section-heading {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 9px;
+  }
+
+  .cursos-section-heading > div {
+    min-width: 0;
+    flex: 1 1 220px;
+  }
+
+  .cursos-count {
+    flex: 0 0 auto;
+    margin-left: auto;
   }
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import '../assets/css/docente/reportes.css';
-import { api } from '../api';
+import { api, getAuthDni } from '../api';
 import { promedioDeActividades, redondearNota } from './promedios';
 import { Download, Filter, UsersRound, TrendingUp, CircleCheck } from 'lucide-react';
 
@@ -99,7 +99,7 @@ export default function Reportes() {
 
   const cargarBase = async () => {
     try {
-      const dni = localStorage.getItem('dni') || '';
+      const dni = getAuthDni();
       if (!dni) return;
       const teacherResponse = await fetch(api(`/api/docentes/${dni}`));
       const teacherResult = await teacherResponse.json();
@@ -132,7 +132,7 @@ export default function Reportes() {
     setErrorCarga('');
     setReporteCargado(false);
     try {
-      const dni = localStorage.getItem('dni') || '';
+      const dni = getAuthDni();
       const qsAlum = `?${gradoId ? `grado_id=${gradoId}` : ''}${seccionId ? `${gradoId ? '&' : ''}seccion_id=${seccionId}` : ''}`;
       const rA = await fetch(api(`/api/docentes/${dni}/cursos/${cursoId}/estudiantes${qsAlum}`));
       const jA = await rA.json();

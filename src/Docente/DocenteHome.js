@@ -1,19 +1,48 @@
 import React, { useState, useEffect } from 'react';
 import { BookOpen, Building2, FileText, BarChart3, LogOut } from 'lucide-react';
 import '../assets/css/docente/docentehome.css';
-import { api } from '../api';
+import { api, clearAuthSession, getAuthDni } from '../api';
 import logoDefault from '../assets/images/logo.png';
 import Cursos from './Cursos';
 import Boletas from './Boletas';
 import Reportes from './Reportes';
+import { useUrlView } from '../useUrlView';
+
+const DOCENTE_VIEWS = ['cursos', 'boletas', 'reportes'];
+
+function leerSeleccionUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const cursoId = Number(params.get('cursoId'));
+  const gradoId = Number(params.get('gradoId'));
+  if (!Number.isInteger(cursoId) || cursoId <= 0 || !Number.isInteger(gradoId) || gradoId <= 0) return null;
+
+  const seccionId = Number(params.get('seccionId'));
+  return {
+    cursoId,
+    gradoId,
+    seccionId: Number.isInteger(seccionId) && seccionId > 0 ? seccionId : null
+  };
+}
+
+function guardarSeleccionUrl(seleccion) {
+  const url = new URL(window.location.href);
+  ['cursoId', 'gradoId', 'seccionId']
+    .forEach((key) => url.searchParams.delete(key));
+  if (seleccion) {
+    url.searchParams.set('cursoId', String(seleccion.cursoId));
+    url.searchParams.set('gradoId', String(seleccion.gradoId));
+    if (seleccion.seccionId != null) url.searchParams.set('seccionId', String(seleccion.seccionId));
+  }
+  window.history.replaceState(null, '', url);
+}
 
 function DocenteHome() {
-  const [vista, setVista] = useState('cursos');
+  const [vista, navegarVista] = useUrlView(DOCENTE_VIEWS, 'cursos');
   const [cursos, setCursos] = useState([]);
   const [loading, setLoading] = useState(false);
   const [asignaciones, setAsignaciones] = useState({});
   const [docente, setDocente] = useState(null);
-  const [notaSel, setNotaSel] = useState(null);
+  const [notaSel, setNotaSel] = useState(leerSeleccionUrl);
   const [institucion, setInstitucion] = useState({
     nombre: 'Institución Educativa',
     logo: logoDefault
@@ -40,7 +69,7 @@ function DocenteHome() {
 
   const cargarDocente = async () => {
     try {
-      const dni = localStorage.getItem('dni') || '';
+      const dni = getAuthDni();
       if (!dni) return;
       const resp = await fetch(api(`/api/docentes/${dni}`));
       const json = await resp.json();
@@ -62,7 +91,7 @@ function DocenteHome() {
   const cargarCursos = async () => {
     setLoading(true);
     try {
-      const dni = localStorage.getItem('dni') || '';
+      const dni = getAuthDni();
       if (!dni) return;
       const [resp, r2] = await Promise.all([
         fetch(api(`/api/docentes/${dni}/cursos`)),
@@ -85,9 +114,16 @@ function DocenteHome() {
   };
 
   const cerrarSesion = () => {
-    localStorage.removeItem('dni');
-    localStorage.removeItem('authToken');
-    window.location.href = '/acceso';
+    clearAuthSession();
+    window.location.href = '/';
+  };
+
+  const irABoletas = (seleccion = notaSel) => {
+    if (seleccion) {
+      setNotaSel(seleccion);
+      guardarSeleccionUrl(seleccion);
+    }
+    navegarVista('boletas');
   };
 
   const nombreDocente = String(
@@ -120,7 +156,7 @@ function DocenteHome() {
           <button
             className={vista === 'cursos' ? 'active' : ''}
             aria-current={vista === 'cursos' ? 'page' : undefined}
-            onClick={() => setVista('cursos')}
+            onClick={() => navegarVista('cursos')}
           >
             <BookOpen size={18} />
             <span>Mis cursos</span>
@@ -128,7 +164,7 @@ function DocenteHome() {
           <button
             className={vista === 'boletas' ? 'active' : ''}
             aria-current={vista === 'boletas' ? 'page' : undefined}
-            onClick={() => setVista('boletas')}
+            onClick={() => irABoletas()}
           >
             <FileText size={18} />
             <span>Boletas</span>
@@ -136,7 +172,7 @@ function DocenteHome() {
           <button
             className={vista === 'reportes' ? 'active' : ''}
             aria-current={vista === 'reportes' ? 'page' : undefined}
-            onClick={() => setVista('reportes')}
+            onClick={() => navegarVista('reportes')}
           >
             <BarChart3 size={18} />
             <span>Reportes</span>
@@ -157,11 +193,17 @@ function DocenteHome() {
             cursos={cursos}
             loading={loading}
             asignaciones={asignaciones}
-            onIrBoletas={(sel) => { setNotaSel(sel); setVista('boletas'); }}
+            onIrBoletas={irABoletas}
           />
         )}
 
-        {vista === 'boletas' && (<Boletas seleccion={notaSel} />)}
+        {vista === 'boletas' && notaSel && (<Boletas seleccion={notaSel} />)}
+        {vista === 'boletas' && !notaSel && (
+          <section className="docente-cursos-empty" role="status">
+            <h3>Selecciona un curso</h3>
+            <p>Elige un curso y una sección desde “Mis cursos” para consultar sus boletas.</p>
+          </section>
+        )}
 
         {vista === 'reportes' && (<Reportes />)}
       </main>

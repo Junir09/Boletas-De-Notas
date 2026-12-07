@@ -122,6 +122,11 @@
   transform: translateY(-1px);
 }
 
+.docente-layout .reportes-button:focus-visible {
+  outline: 3px solid rgba(56, 103, 232, 0.45);
+  outline-offset: 3px;
+}
+
 .docente-layout .reportes-button:active:not(:disabled) {
   transform: translateY(0);
 }
@@ -333,8 +338,11 @@
 }
 
 .reportes-table .report-sticky {
+  box-sizing: border-box;
   position: sticky;
   z-index: 2;
+  overflow-wrap: anywhere;
+  white-space: normal;
   background: #fff;
   border-right: 1px solid #edf0f5;
 }
@@ -368,6 +376,7 @@
 .reportes-table thead tr:first-child .report-bimesters-heading {
   width: 296px;
   min-width: 296px;
+  max-width: 296px;
   text-align: center;
 }
 
@@ -375,6 +384,7 @@
 .reportes-table tbody td:nth-child(8) {
   width: 120px;
   min-width: 120px;
+  max-width: 120px;
   text-align: center;
 }
 
@@ -385,7 +395,6 @@
 
 .reportes-table thead tr:first-child th:nth-child(6),
 .reportes-table tbody td:nth-child(9) {
-  width: 130px;
   min-width: 130px;
   text-align: center;
 }
@@ -394,6 +403,7 @@
 .reportes-table tbody td:nth-child(n + 4):nth-child(-n + 7) {
   width: 74px;
   min-width: 74px;
+  max-width: 74px;
   text-align: center;
 }
 

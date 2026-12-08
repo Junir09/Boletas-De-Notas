@@ -3,6 +3,8 @@ import { api, clearAuthSession, getAuthToken, migrateLegacyAuthSession, saveAuth
 import LoginAvanzado from './pages/LoginAvanzado';
 import logoDefault from './assets/images/logo.png';
 import { LoaderCircle } from 'lucide-react';
+import { useOperation } from './OperationContext';
+import { useResourceInvalidation } from './resourceInvalidation';
 
 const DocenteHome = lazy(() => import('./Docente/DocenteHome'));
 const AdminHome = lazy(() => import('./administrador/AdminHome'));
@@ -59,6 +61,7 @@ function establecerRutaInicial(session) {
 }
 
 function App() {
+  const runOperation = useOperation();
   const [initialSession] = useState(leerSesionGuardada);
   const [session, setSession] = useState(initialSession);
   const [route, setRoute] = useState(() => establecerRutaInicial(initialSession));
@@ -143,7 +146,7 @@ function App() {
     return () => window.clearTimeout(timeout);
   }, [session, limpiarSesion]);
 
-  useEffect(() => {
+  const cargarIdentidadInstitucional = useCallback(() => {
     try {
       const cfg = JSON.parse(localStorage.getItem('config') || '{}');
       if (cfg && typeof cfg === 'object') {
@@ -153,10 +156,31 @@ function App() {
           : TITULO_BIENVENIDA_PREDETERMINADO;
         setWelcomeTitle(t);
         document.title = t;
-        if (cfg.logoDataUrl) setLogoUrl(String(cfg.logoDataUrl));
+        const configuredLogo = String(cfg.logoDataUrl || '').trim();
+        setLogoUrl(configuredLogo || logoDefault);
       }
-    } catch {}
+    } catch (error) {
+      console.error('No se pudo cargar la identidad institucional.', error);
+      setLogoUrl(logoDefault);
+    }
   }, []);
+
+  useEffect(() => {
+    let favicon = document.querySelector('link[rel="icon"]');
+    if (!favicon) {
+      favicon = document.createElement('link');
+      favicon.rel = 'icon';
+      document.head.appendChild(favicon);
+    }
+    favicon.type = 'image/png';
+    favicon.href = logoUrl || logoDefault;
+  }, [logoUrl]);
+
+  useEffect(() => {
+    cargarIdentidadInstitucional();
+  }, [cargarIdentidadInstitucional]);
+
+  useResourceInvalidation('institution', cargarIdentidadInstitucional);
 
   const validar = () => {
     const v = valor.trim();
@@ -338,7 +362,7 @@ function App() {
 
   return (
     <div className="login-wrapper login-wrapper--student">
-      <form className="login-card login-card--student" onSubmit={handleSubmit}>
+      <form className="login-card login-card--student" onSubmit={(event) => runOperation('Procesando acceso…', () => handleSubmit(event))}>
         <div className="login-brand">
           <img
             src={logoUrl}
@@ -455,7 +479,7 @@ function App() {
               <button
                 type="button"
                 className="login-resend-code"
-                onClick={modoRegistroCorreo ? solicitarCodigoRegistro : solicitarCodigo}
+                onClick={() => runOperation('Enviando código…', modoRegistroCorreo ? solicitarCodigoRegistro : solicitarCodigo)}
                 disabled={loading}
               >
                 Enviar otro código

@@ -194,17 +194,41 @@
 }
 
 /* Cursos dentro del modal */
-.lista-docentes .modal-card .inline-actions {
-  padding: 10px 14px;
-  border-radius: 10px;
+.lista-docentes .modal-course-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lista-docentes .modal-card .course-assignment-row {
+  display: flex;
+  min-width: 0;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  padding: 8px 10px;
   border: 1px solid var(--color-border);
+  border-radius: 10px;
   background: var(--color-fondo);
+  cursor: pointer;
   transition: background 0.2s ease, border 0.2s ease;
 }
 
-.lista-docentes .modal-card .inline-actions:hover {
+.lista-docentes .modal-card .course-assignment-row:hover {
   background: var(--color-fondo-alt);
   border-color: var(--color-principal);
+}
+
+.lista-docentes .modal-card .course-assignment-row input[type="checkbox"] {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.lista-docentes .modal-card .course-assignment-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .lista-docentes .modal-card input[type="checkbox"] {
@@ -254,7 +278,15 @@
 /****************************************************
  * BOTÓN "ASIGNAR" (por curso)
  ****************************************************/
-.lista-docentes .modal-card .inline-actions button {
+.lista-docentes .modal-card .course-assignment-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: auto;
+  box-sizing: border-box;
+  padding: 8px 14px;
+  white-space: nowrap;
+  align-items: center;
+  justify-content: center;
   background: linear-gradient(
     to bottom,
     var(--color-principal),
@@ -266,13 +298,13 @@
     inset 0 1px 0 rgba(255,255,255,0.25);
 }
 
-.lista-docentes .modal-card .inline-actions button:hover {
+.lista-docentes .modal-card .course-assignment-button:hover {
   transform: translateY(-1px);
   box-shadow:
     0 10px 26px rgba(16,40,68,0.45);
 }
 
-.lista-docentes .modal-card .inline-actions button:active {
+.lista-docentes .modal-card .course-assignment-button:active {
   transform: translateY(1px);
   box-shadow:
     inset 0 2px 4px rgba(0,0,0,0.25);
@@ -538,6 +570,12 @@
   min-width: 0;
 }
 
+.lista-docentes .teacher-assigned-courses {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
 .lista-docentes .inline-actions > span {
   display: inline-flex;
   max-width: 100%;
@@ -652,6 +690,9 @@
 }
 
 .lista-docentes .dropdown-menu-inline {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   position: absolute;
   top: calc(100% + 6px);
   right: 0;

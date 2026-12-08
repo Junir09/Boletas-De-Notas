@@ -9,6 +9,8 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const { pool } = require('./db');
+const { parseStudentRegistrationGrade } = require('./gradeValidation');
+const { studentPassedHistoricalGrade } = require('./graduationValidation');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -25,7 +27,7 @@ app.use(cors({
   },
   credentials: true
 }));
-app.use(express.json({ limit: '100mb' }));
+app.use(express.json({ limit: '1000mb' }));
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,
@@ -793,10 +795,35 @@ app.post('/api/periodos-escolares/:id/cerrar', async (req, res) => {
       LEFT JOIN grados g ON g.id = e.grado_id
       LEFT JOIN secciones s ON s.id = e.seccion_id
     `);
+    const [closedYears] = await conn.query(
+      'SELECT id, anio, promedio_minimo FROM periodo_escolar WHERE cerrado = 1 AND anio < ? ORDER BY anio DESC',
+      [year.anio]
+    );
+    const aprobaronGradoAnterior = async (student, historicalGrade, historicalYear) => {
+      const sectionClause = student.seccion_id
+        ? ' AND (ca.seccion_id IS NULL OR ca.seccion_id = ?)'
+        : ' AND ca.seccion_id IS NULL';
+      const params = [String(student.dni), historicalGrade, historicalYear.id];
+      if (student.seccion_id) params.push(student.seccion_id);
+      const [records] = await conn.query(`
+        SELECT ca.curso_id, ca.tipo, ca.bimestre, ca.competencia_id,
+               cc.nombre AS competencia, an.nota
+        FROM curso_actividad ca
+        JOIN actividad_nota an
+          ON an.actividad_id = ca.id AND an.estudiante_dni = ?
+        LEFT JOIN curso_competencia cc ON cc.id = ca.competencia_id
+        WHERE ca.grado_id = ? AND ca.periodo_escolar_id = ?
+          AND ca.tipo IN ('anual', 'bimestre')
+          ${sectionClause}
+        ORDER BY ca.curso_id, ca.competencia_id, ca.tipo, ca.bimestre
+      `, params);
+      return studentPassedHistoricalGrade(records, historicalYear.promedio_minimo);
+    };
 
     let promoted = 0;
     let repeated = 0;
     let graduated = 0;
+    let graduationBlocked = 0;
 
     for (const student of students) {
       const gradeNumber = student.grado_id && idToNum.has(student.grado_id)
@@ -904,6 +931,27 @@ app.post('/api/periodos-escolares/:id/cerrar', async (req, res) => {
 
       if (approved) {
         if (gradeNumber >= 5) {
+          let previousGradesPassed = true;
+          for (let previousGrade = 1; previousGrade <= 4; previousGrade += 1) {
+            const historicalGradeId = numToId.get(previousGrade);
+            let gradePassed = false;
+            if (historicalGradeId) {
+              for (const historicalYear of closedYears) {
+                if (await aprobaronGradoAnterior(student, historicalGradeId, historicalYear)) {
+                  gradePassed = true;
+                  break;
+                }
+              }
+            }
+            if (!gradePassed) {
+              previousGradesPassed = false;
+              break;
+            }
+          }
+          if (!previousGradesPassed) {
+            graduationBlocked += 1;
+            continue;
+          }
           const certificateData = JSON.stringify({
             anio: year.anio,
             grado: '5.°',
@@ -976,7 +1024,8 @@ app.post('/api/periodos-escolares/:id/cerrar', async (req, res) => {
       ok: true,
       promoted,
       repeated,
-      graduated
+      graduated,
+      graduationBlocked
     });
   } catch (e) {
     await conn.rollback();
@@ -2290,21 +2339,19 @@ app.post('/api/estudiantes', async (req, res) => {
   const a = String(apellidos || '').trim();
   const n = String(nombres || '').trim();
   const emailAddress = String(email || '').trim().toLowerCase();
+  const registrationGrade = parseStudentRegistrationGrade(grado);
   
   if (!d || !a || !n) {
     return res.status(400).json({ ok: false, error: 'DNI, apellidos y nombres son obligatorios' });
+  }
+  if (!registrationGrade.valid) {
+    return res.status(400).json({ ok: false, error: 'El grado debe estar entre 1.° y 5.°' });
   }
   if (emailAddress && !esCorreoValido(emailAddress)) {
     return res.status(400).json({ ok: false, error: 'El correo electrónico no es válido' });
   }
 
   // Helpers (replicados de bulk para consistencia)
-  const normalizeGrado = (g) => {
-       if (!g) return null;
-       const s = String(g).trim();
-       if (/^\d+$/.test(s)) return `${s}°`; 
-       return s;
-  };
   const normalizeSeccion = (s) => (s ? String(s).trim().toUpperCase() : null);
 
   const getOrCreateId = async (table, name) => {
@@ -2338,7 +2385,7 @@ app.post('/api/estudiantes', async (req, res) => {
 
   try {
     await emailAuthSchemaReady;
-    const normGrado = normalizeGrado(grado);
+    const normGrado = registrationGrade.normalized;
     const normSeccion = normalizeSeccion(seccion);
 
     let gradoId = null;
@@ -2379,6 +2426,10 @@ app.post('/api/estudiantes/bulk', async (req, res) => {
   if (validStudents.length === 0) {
     return res.status(400).json({ ok: false, error: 'No hay estudiantes válidos para insertar' });
   }
+  const registrationGrades = validStudents.map((student) => parseStudentRegistrationGrade(student.grado));
+  if (registrationGrades.some((grade) => !grade.valid)) {
+    return res.status(400).json({ ok: false, error: 'Todos los grados deben estar entre 1.° y 5.°' });
+  }
   const invalidEmail = validStudents.some((student) => {
     const email = String(student.email || '').trim();
     return email && !esCorreoValido(email);
@@ -2397,13 +2448,7 @@ app.post('/api/estudiantes/bulk', async (req, res) => {
     const seccionMap = new Map(); // Nombre -> ID
 
     // Helper para normalizar nombre de grado
-    const normalizeGrado = (g) => {
-       if (!g) return null;
-       const s = String(g).trim();
-       // Si es solo número, agregar símbolo de grado
-       if (/^\d+$/.test(s)) return `${s}°`; 
-       return s;
-    };
+    const normalizeGrado = (g) => parseStudentRegistrationGrade(g).normalized;
 
     const normalizeSeccion = (s) => {
         if (!s) return null;
@@ -2568,28 +2613,35 @@ app.post('/api/estudiantes/grados/bulk', async (req, res) => {
     const params = [];
 
     // Resolver Grado
-    if (grado_id) {
-        fields.push('grado_id = ?'); params.push(grado_id);
-        const [gRows] = await pool.query('SELECT nombre FROM grados WHERE id = ?', [grado_id]);
-        if (gRows.length > 0) {
-            const gNum = parseInt(gRows[0].nombre);
-            fields.push('grado = ?'); params.push(isNaN(gNum) ? null : gNum);
+    if (grado_id !== undefined && grado_id !== null && grado_id !== '') {
+        const gradeId = Number(grado_id);
+        if (!Number.isInteger(gradeId) || gradeId < 1) {
+          return res.status(400).json({ ok: false, error: 'Grado inválido; debe estar entre 1.° y 5.°' });
         }
-    } else if (grado) {
-        // Legacy support
-        const gNum = Number(grado);
-        // Si es 1-6, asumimos legacy directo si no hay ID
-        if (!isNaN(gNum) && gNum >= 1 && gNum <= 6) {
-            fields.push('grado = ?'); params.push(gNum);
-            // Intentar buscar ID
-            const [gRows] = await pool.query('SELECT id FROM grados WHERE nombre = ? OR nombre = ? LIMIT 1', [gNum + '°', String(gNum)]);
-            if (gRows.length > 0) {
-                fields.push('grado_id = ?'); params.push(gRows[0].id);
-            } else {
-                fields.push('grado_id = NULL');
-            }
+        const [gRows] = await pool.query('SELECT nombre FROM grados WHERE id = ?', [gradeId]);
+        const registrationGrade = gRows.length ? parseStudentRegistrationGrade(gRows[0].nombre) : null;
+        if (!registrationGrade?.valid || !registrationGrade.normalized) {
+          return res.status(400).json({ ok: false, error: 'Grado inválido; debe estar entre 1.° y 5.°' });
+        }
+        fields.push('grado_id = ?', 'grado = ?');
+        params.push(gradeId, Number(registrationGrade.normalized.match(/\d+/)[0]));
+    } else if (grado !== undefined && grado !== null && String(grado).trim()) {
+        const registrationGrade = parseStudentRegistrationGrade(grado);
+        if (!registrationGrade.valid || !registrationGrade.normalized) {
+          return res.status(400).json({ ok: false, error: 'Grado inválido; debe estar entre 1.° y 5.°' });
+        }
+        const gradeNumber = Number(registrationGrade.normalized.match(/\d+/)[0]);
+        const [gRows] = await pool.query(
+          'SELECT id FROM grados WHERE nombre = ? OR nombre = ? LIMIT 1',
+          [registrationGrade.normalized, String(gradeNumber)]
+        );
+        fields.push('grado = ?');
+        params.push(gradeNumber);
+        if (gRows.length > 0) {
+          fields.push('grado_id = ?');
+          params.push(gRows[0].id);
         } else {
-             return res.status(400).json({ ok: false, error: 'Grado inválido (use ID para grados personalizados)' });
+          fields.push('grado_id = NULL');
         }
     }
 
@@ -2670,44 +2722,39 @@ app.put('/api/estudiantes/:dni', async (req, res) => {
     }
 
     if (!skipGrado) {
-        if (grado_id) {
-          // Si envían ID explícito
-          fields.push('grado_id = ?'); params.push(grado_id);
-          // Buscar el nombre para mantener consistencia legacy
-          const [gRows] = await pool.query('SELECT nombre FROM grados WHERE id = ?', [grado_id]);
-          if (gRows.length > 0) {
-            const gName = gRows[0].nombre;
-            const gNum = parseInt(gName);
-            fields.push('grado = ?'); params.push(isNaN(gNum) ? null : gNum);
+        if (grado_id !== undefined && grado_id !== null && grado_id !== '') {
+          const gradeId = Number(grado_id);
+          if (!Number.isInteger(gradeId) || gradeId < 1) {
+            return res.status(400).json({ ok: false, error: 'Grado inválido; debe estar entre 1.° y 5.°' });
           }
+          const [gRows] = await pool.query('SELECT nombre FROM grados WHERE id = ?', [gradeId]);
+          const registrationGrade = gRows.length ? parseStudentRegistrationGrade(gRows[0].nombre) : null;
+          if (!registrationGrade?.valid || !registrationGrade.normalized) {
+            return res.status(400).json({ ok: false, error: 'Grado inválido; debe estar entre 1.° y 5.°' });
+          }
+          fields.push('grado_id = ?', 'grado = ?');
+          params.push(gradeId, Number(registrationGrade.normalized.match(/\d+/)[0]));
         } else if (grado !== undefined) {
-          // Fallback legacy o si limpian el grado
-          if (grado === null || grado === '') {
+          if (grado === null || String(grado).trim() === '') {
             fields.push('grado = NULL');
             fields.push('grado_id = NULL');
           } else {
-            // Intentar resolver ID desde el valor (puede ser número o string "1°")
-            // Primero buscar en grados por nombre
-            let gName = String(grado).trim();
-            // Normalizar "1" a "1°" para búsqueda
-            if (/^\d+$/.test(gName)) gName += '°';
-            
-            const [gRows] = await pool.query('SELECT id, nombre FROM grados WHERE nombre = ? OR nombre = ? LIMIT 1', [gName, String(grado).trim()]);
-            
+            const registrationGrade = parseStudentRegistrationGrade(grado);
+            if (!registrationGrade.valid || !registrationGrade.normalized) {
+              return res.status(400).json({ ok: false, error: 'Grado inválido; debe estar entre 1.° y 5.°' });
+            }
+            const gradeNumber = Number(registrationGrade.normalized.match(/\d+/)[0]);
+            const [gRows] = await pool.query(
+              'SELECT id FROM grados WHERE nombre = ? OR nombre = ? LIMIT 1',
+              [registrationGrade.normalized, String(gradeNumber)]
+            );
+            fields.push('grado = ?');
+            params.push(gradeNumber);
             if (gRows.length > 0) {
-              fields.push('grado_id = ?'); params.push(gRows[0].id);
-              const gNum = parseInt(gRows[0].nombre);
-              fields.push('grado = ?'); params.push(isNaN(gNum) ? null : gNum);
+              fields.push('grado_id = ?');
+              params.push(gRows[0].id);
             } else {
-                // Si no existe el grado, permitirlo legacy si es 1-6, sino error o null
-                const gNum = Number(grado);
-                if (!isNaN(gNum) && gNum >= 1 && gNum <= 6) {
-                    fields.push('grado = ?'); params.push(gNum);
-                    fields.push('grado_id = NULL'); // No tiene ID asociado
-                } else {
-                    // Rechazar si no coincide con el actual (que ya validamos con skipGrado)
-                    return res.status(400).json({ ok: false, error: 'Grado inválido o no registrado' });
-                }
+              fields.push('grado_id = NULL');
             }
           }
         }
@@ -2772,9 +2819,13 @@ app.put('/api/estudiantes/:dni', async (req, res) => {
 app.delete('/api/estudiantes-masivo', async (req, res) => {
   const grado = req.query.grado ? Number(req.query.grado) : null;
   const seccion = req.query.seccion ? String(req.query.seccion).trim() : null;
+  const deleteAll = req.query.all === 'true';
 
-  if (!grado && !seccion) {
-    return res.status(400).json({ ok: false, error: 'Debe especificar grado o sección para eliminar' });
+  if (!grado && !seccion && !deleteAll) {
+    return res.status(400).json({ ok: false, error: 'Debe especificar grado, sección o all=true para eliminar' });
+  }
+  if (deleteAll && (grado || seccion)) {
+    return res.status(400).json({ ok: false, error: 'No combine all=true con filtros de grado o sección' });
   }
 
   let connection;
@@ -2792,9 +2843,10 @@ app.delete('/api/estudiantes-masivo', async (req, res) => {
       conditions.push('seccion = ?');
       params.push(seccion);
     }
+    const whereClause = conditions.length ? conditions.join(' AND ') : '1 = 1';
 
     const [studentRows] = await connection.query(
-      `SELECT dni FROM estudiantes WHERE ${conditions.join(' AND ')}`,
+      `SELECT dni FROM estudiantes WHERE ${whereClause}`,
       params
     );
     const studentDnis = studentRows.map((student) => String(student.dni));
@@ -2805,7 +2857,7 @@ app.delete('/api/estudiantes-masivo', async (req, res) => {
       await connection.query(`DELETE FROM codigos_verificacion_registro_estudiante WHERE dni IN (${placeholders})`, studentDnis);
     }
     const [result] = await connection.query(
-      `DELETE FROM estudiantes WHERE ${conditions.join(' AND ')}`,
+      `DELETE FROM estudiantes WHERE ${whereClause}`,
       params
     );
     await connection.commit();
@@ -3018,9 +3070,7 @@ app.post('/api/login/alumno', loginLimiter, studentCodeRequestLimiter, async (re
       [studentDni]
     );
     const student = students[0];
-    if (!student) {
-      return res.status(404).json({ ok: false, error: 'El DNI no está registrado en el sistema.' });
-    }
+    if (!student) return res.json(genericResponse);
     const registeredEmail = String(student.email || '').trim();
     if (!registeredEmail) {
       await pool.query('DELETE FROM codigos_acceso_estudiante WHERE dni = ?', [studentDni]);
@@ -3071,6 +3121,88 @@ app.post('/api/login/alumno', loginLimiter, studentCodeRequestLimiter, async (re
   } catch (e) {
     console.error('Error al solicitar código de acceso de estudiante:', e.message);
     return res.status(500).json({ ok: false, error: 'No se pudo procesar la solicitud de acceso' });
+  }
+});
+
+app.post('/api/estudiantes/codigos-registro/exportar', async (req, res) => {
+  let connection;
+  try {
+    await emailAuthSchemaReady;
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+
+    const [students] = await connection.query(`
+      SELECT dni, apellidos, nombres, grado, seccion
+      FROM estudiantes
+      WHERE email IS NULL OR TRIM(email) = ''
+      ORDER BY apellidos, nombres, dni
+      FOR UPDATE
+    `);
+
+    if (students.length === 0) {
+      await connection.commit();
+      return res.json({ ok: true, data: [], generated: 0, replaced: 0 });
+    }
+
+    const studentDnis = students.map((student) => String(student.dni));
+    const placeholders = studentDnis.map(() => '?').join(',');
+    const [existingCodes] = await connection.query(`
+      SELECT dni
+      FROM codigos_registro_estudiante
+      WHERE dni IN (${placeholders})
+      FOR UPDATE
+    `, studentDnis);
+    const codesByDni = new Map(existingCodes.map((code) => [String(code.dni), code]));
+    const generatedCodes = [];
+    let replaced = 0;
+
+    for (const student of students) {
+      const dni = String(student.dni);
+      const existingCode = codesByDni.get(dni);
+      if (existingCode) replaced += 1;
+
+      const code = String(crypto.randomInt(1000000000, 10000000000));
+      await connection.query(`
+        INSERT INTO codigos_registro_estudiante (dni, code_hash, expires_at, attempts, created_at)
+        VALUES (?, ?, NULL, 0, NOW())
+        ON DUPLICATE KEY UPDATE
+          code_hash = VALUES(code_hash),
+          expires_at = VALUES(expires_at),
+          attempts = 0,
+          created_at = NOW()
+      `, [dni, hashCodigoRegistroEstudiante(dni, code)]);
+      generatedCodes.push({
+        dni,
+        apellidos: student.apellidos || '',
+        nombres: student.nombres || '',
+        grado: student.grado || '',
+        seccion: student.seccion || '',
+        code
+      });
+    }
+
+    if (generatedCodes.length > 0) {
+      const generatedDnis = generatedCodes.map((student) => student.dni);
+      const generatedPlaceholders = generatedDnis.map(() => '?').join(',');
+      await connection.query(
+        `DELETE FROM codigos_verificacion_registro_estudiante WHERE dni IN (${generatedPlaceholders})`,
+        generatedDnis
+      );
+    }
+
+    await connection.commit();
+    return res.json({
+      ok: true,
+      data: generatedCodes,
+      generated: generatedCodes.length,
+      replaced
+    });
+  } catch (error) {
+    if (connection) await connection.rollback();
+    console.error('No se pudieron generar los códigos institucionales para exportar:', error.message);
+    return res.status(500).json({ ok: false, error: 'No se pudieron generar los códigos institucionales' });
+  } finally {
+    if (connection) connection.release();
   }
 });
 
@@ -3334,9 +3466,17 @@ app.get('/api/grados', async (req, res) => {
 
 app.post('/api/grados', async (req, res) => {
   const { nombre } = req.body || {};
-  const nom = String(nombre || '').trim();
-  if (!nom) return res.status(400).json({ ok: false, error: 'Falta nombre' });
+  const grade = parseStudentRegistrationGrade(nombre);
+  if (!grade.valid || !grade.normalized) {
+    return res.status(400).json({ ok: false, error: 'El grado debe estar entre 1.° y 5.°' });
+  }
+  const nom = grade.normalized;
   try {
+    const [existing] = await pool.query(
+      'SELECT id FROM grados WHERE nombre IN (?, ?) LIMIT 1',
+      [nom, nom.slice(0, -1)]
+    );
+    if (existing.length) return res.status(409).json({ ok: false, error: 'Ese grado ya está registrado' });
     const [result] = await pool.query('INSERT INTO grados (nombre) VALUES (?)', [nom]);
     res.json({ ok: true, id: result.insertId });
   } catch (e) {
@@ -3352,9 +3492,17 @@ app.put('/api/grados/:id', async (req, res) => {
   const id = Number(req.params.id);
   const { nombre } = req.body || {};
   if (!id) return res.status(400).json({ ok: false, error: 'Falta id' });
-  const nom = typeof nombre === 'string' ? nombre.trim() : '';
-  if (!nom) return res.status(400).json({ ok: false, error: 'No hay campos para actualizar' });
+  const grade = parseStudentRegistrationGrade(nombre);
+  if (!grade.valid || !grade.normalized) {
+    return res.status(400).json({ ok: false, error: 'El grado debe estar entre 1.° y 5.°' });
+  }
+  const nom = grade.normalized;
   try {
+    const [existing] = await pool.query(
+      'SELECT id FROM grados WHERE id <> ? AND nombre IN (?, ?) LIMIT 1',
+      [id, nom, nom.slice(0, -1)]
+    );
+    if (existing.length) return res.status(409).json({ ok: false, error: 'Ese grado ya está registrado' });
     const [result] = await pool.query('UPDATE grados SET nombre = ? WHERE id = ?', [nom, id]);
     if (result.affectedRows === 0) return res.status(404).json({ ok: false, error: 'Grado no existe' });
     res.json({ ok: true, affected: result.affectedRows });

@@ -3,6 +3,9 @@ import '../assets/css/admin/configuracion.css';
 import { api } from '../api';
 import { Edit, Trash2, ZoomIn, ZoomOut, Check, AlertTriangle } from 'lucide-react';
 import { ajustarCalendarioBimestres, crearBimestres } from './calendarioEscolar';
+import { useOperation } from '../OperationContext';
+import { invalidateResources } from '../resourceInvalidation';
+import { GRADE_OPTIONS, normalizeStudentGrade } from '../gradeValidation';
 
 const TITULO_BIENVENIDA_PREDETERMINADO = 'Bienvenido al Sistema de Boletas de Notas';
 const TITULO_BIENVENIDA_ANTERIOR = 'Bienvenidos Al Sistema de Boletas De Notas';
@@ -27,16 +30,10 @@ const convertirFechaIso = (fecha) => {
   return `${anio}-${mes}-${dia}`;
 };
 
-const normalizarNombreInstitucion = (nombre) => String(nombre || '')
-  .trim()
-  .replace(/^instituto\s+de\s+educaci[oó]n\b/i, 'Instituto de Educación');
-
 function ConfiguracionSistema() {
+  const runOperation = useOperation();
   const [welcomeTitle, setWelcomeTitle] = useState('');
   const [logoDataUrl, setLogoDataUrl] = useState('');
-  const [institutionName, setInstitutionName] = useState('');
-  const [modularCode, setModularCode] = useState('');
-  const [directorName, setDirectorName] = useState('');
   const [status, setStatus] = useState('');
   const [emailSettings, setEmailSettings] = useState({
     smtpHost: BREVO_SMTP_HOST,
@@ -127,15 +124,9 @@ function ConfiguracionSistema() {
           : TITULO_BIENVENIDA_PREDETERMINADO
       );
       setLogoDataUrl(String(cfg.logoDataUrl || ''));
-      setInstitutionName(normalizarNombreInstitucion(cfg.institutionName || ''));
-      setModularCode(String(cfg.modularCode || ''));
-      setDirectorName(String(cfg.directorName || ''));
     } catch {
       setWelcomeTitle(TITULO_BIENVENIDA_PREDETERMINADO);
       setLogoDataUrl('');
-      setInstitutionName('');
-      setModularCode('');
-      setDirectorName('');
     }
     cargarGrados();
     cargarSecciones();
@@ -452,7 +443,7 @@ function ConfiguracionSistema() {
       setCloseConfirmation(null);
       setStatus(type === 'bimestre'
         ? `Bimestre ${period.numero} del ${anio} cerrado permanentemente`
-        : `Año escolar cerrado permanentemente. ${result.promoted || 0} promovidos, ${result.repeated || 0} no aprobados y ${result.graduated || 0} graduados.`);
+        : `Año escolar cerrado permanentemente. ${result.promoted || 0} promovidos, ${result.repeated || 0} no aprobados, ${result.graduated || 0} graduados y ${result.graduationBlocked || 0} alumnos de 5.° sin graduar por historial previo incompleto.`);
     } catch (error) {
       setCloseConfirmation((current) => current
         ? { ...current, error: error.message || 'No se pudo completar el cierre' }
@@ -495,17 +486,24 @@ function ConfiguracionSistema() {
   // === CROPPER LOGIC ===
   const onFile = (e) => {
     const file = e.target.files && e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      setCropImage(reader.result);
-      setCropDimensions(null);
-      setCropScale(1);
-      setCropPos({ x: 0, y: 0 });
-      setModalConfig({ type: 'cropper' });
-    };
-    reader.readAsDataURL(file);
-    e.target.value = null; // Reset input
+    if (!file) return Promise.resolve();
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        setCropImage(reader.result);
+        setCropDimensions(null);
+        setCropScale(1);
+        setCropPos({ x: 0, y: 0 });
+        setModalConfig({ type: 'cropper' });
+        resolve();
+      };
+      reader.onerror = () => {
+        setStatus('No se pudo leer la imagen seleccionada');
+        resolve();
+      };
+      reader.readAsDataURL(file);
+      e.target.value = null;
+    });
   };
 
   const getCropMovementLimits = (scale = cropScale) => {
@@ -588,15 +586,14 @@ function ConfiguracionSistema() {
 
   const guardar = () => {
     try {
+      const currentConfig = JSON.parse(localStorage.getItem('config') || '{}');
       const cfg = {
+        ...currentConfig,
         welcomeTitle: welcomeTitle.trim(),
-        logoDataUrl: logoDataUrl || '',
-        institutionName: normalizarNombreInstitucion(institutionName.trim()),
-        modularCode: modularCode.trim(),
-        directorName: directorName.trim()
+        logoDataUrl: logoDataUrl || ''
       };
       localStorage.setItem('config', JSON.stringify(cfg));
-      setInstitutionName(cfg.institutionName);
+      invalidateResources(['institution']);
       setModalConfig({ type: 'save-success' });
     } catch {
       setStatus('Error al guardar');
@@ -638,8 +635,8 @@ function ConfiguracionSistema() {
 
   // === GRADOS ===
   const crearGrado = async () => {
-    const nom = String(nuevoGradoNombre || '').trim();
-    if (!nom) { setStatus('Ingresa nombre del grado'); return; }
+    const nom = normalizeStudentGrade(nuevoGradoNombre);
+    if (!nom) { setStatus('Selecciona un grado entre 1.° y 5.°'); return; }
     try {
       const resp = await fetch(api('/api/grados'), {
         method: 'POST',
@@ -667,8 +664,11 @@ function ConfiguracionSistema() {
 
   const guardarGrado = async () => {
     const id = Number(editGradoId);
-    const nom = String(editGradoNombre || '').trim();
-    if (!id || !nom) return;
+    const nom = normalizeStudentGrade(editGradoNombre);
+    if (!id || !nom) {
+      setStatus('Selecciona un grado entre 1.° y 5.°');
+      return;
+    }
     try {
       const resp = await fetch(api(`/api/grados/${id}`), {
         method: 'PUT',
@@ -788,29 +788,8 @@ function ConfiguracionSistema() {
           <input id="welcome-title" type="text" value={welcomeTitle} onChange={(e) => setWelcomeTitle(e.target.value)} placeholder="Bienvenido al Sistema de Boletas de Notas" />
         </div>
         <div className="field">
-          <label htmlFor="institution-name">Nombre de la institución educativa</label>
-          <input
-            id="institution-name"
-            type="text"
-            maxLength={160}
-            value={institutionName}
-            onChange={(e) => setInstitutionName(e.target.value)}
-            placeholder="Instituto de Educación..."
-          />
-        </div>
-        <div className="field-row">
-          <div className="field">
-            <label htmlFor="modular-code">Código modular de la IE</label>
-            <input id="modular-code" type="text" maxLength={30} value={modularCode} onChange={(e) => setModularCode(e.target.value)} placeholder="Opcional" />
-          </div>
-          <div className="field">
-            <label htmlFor="director-name">Director/a</label>
-            <input id="director-name" type="text" maxLength={160} value={directorName} onChange={(e) => setDirectorName(e.target.value)} placeholder="Opcional" />
-          </div>
-        </div>
-        <div className="field">
           <label htmlFor="institution-logo">Logo</label>
-          <input id="institution-logo" type="file" accept="image/*" onChange={onFile} />
+          <input id="institution-logo" type="file" accept="image/*" onChange={(event) => runOperation('Cargando imagen…', () => onFile(event))} />
           {logoDataUrl && (
             <div className="logo-preview">
               <img src={logoDataUrl} alt="Logo" className="logo-img" />
@@ -841,7 +820,7 @@ function ConfiguracionSistema() {
             Usar Brevo
           </button>
         </div>
-        <form onSubmit={guardarConfiguracionCorreo}>
+        <form onSubmit={(event) => runOperation('Guardando configuración de correo…', () => guardarConfiguracionCorreo(event))}>
           <div className="field-row">
             <div className="field">
               <label htmlFor="smtp-host">Servidor SMTP</label>
@@ -1012,7 +991,7 @@ function ConfiguracionSistema() {
                 </span>
               </div>
               {!selectedYear.activo && !selectedYear.cerrado && (
-                <button type="button" onClick={() => activarAnioEscolar(selectedYear.id)}>Activar año</button>
+                <button type="button" onClick={() => runOperation('Activando año escolar…', () => activarAnioEscolar(selectedYear.id))}>Activar año</button>
               )}
             </div>
             <div className="field school-year-minimum">
@@ -1103,7 +1082,7 @@ function ConfiguracionSistema() {
             <div className="school-year-actions">
               <button
                 type="button"
-                onClick={guardarAnioEscolar}
+                onClick={() => runOperation('Guardando año escolar…', guardarAnioEscolar)}
                 disabled={Boolean(selectedYear.cerrado) || selectedYear.bimestres.length !== 4}
               >
                 Guardar fechas y promedio
@@ -1120,11 +1099,16 @@ function ConfiguracionSistema() {
         <section className="management-card">
           <h2>Gestión de Grados</h2>
           <div className="field">
-            <label htmlFor="new-grade-name">Nombre</label>
-            <input id="new-grade-name" type="text" value={nuevoGradoNombre} onChange={e => setNuevoGradoNombre(e.target.value)} placeholder="1.°" />
+            <label htmlFor="new-grade-name">Grado</label>
+            <select id="new-grade-name" value={nuevoGradoNombre} onChange={e => setNuevoGradoNombre(e.target.value)}>
+              <option value="">Selecciona un grado</option>
+              {GRADE_OPTIONS.map((grade) => (
+                <option key={grade.number} value={grade.value}>{grade.label}</option>
+              ))}
+            </select>
           </div>
           <div className="actions">
-            <button type="button" onClick={crearGrado}>Crear grado</button>
+            <button type="button" onClick={() => runOperation('Creando grado…', crearGrado)}>Crear grado</button>
           </div>
           <div className="table-wrap">
             <table className="table">
@@ -1136,13 +1120,22 @@ function ConfiguracionSistema() {
                   <tr key={g.id}>
                     <td>
                       {editGradoId === g.id ? (
-                        <input type="text" value={editGradoNombre} onChange={e => setEditGradoNombre(e.target.value)} />
+                        <select
+                          value={normalizeStudentGrade(editGradoNombre) || ''}
+                          onChange={(event) => setEditGradoNombre(event.target.value)}
+                          aria-label={`Nuevo grado para ${g.nombre}`}
+                        >
+                          <option value="">Selecciona un grado</option>
+                          {GRADE_OPTIONS.map((grade) => (
+                            <option key={grade.number} value={grade.value}>{grade.label}</option>
+                          ))}
+                        </select>
                       ) : g.nombre}
                     </td>
                     <td className="inline-actions">
                       {editGradoId === g.id ? (
                         <>
-                          <button type="button" onClick={guardarGrado}>Guardar</button>
+                          <button type="button" onClick={() => runOperation('Guardando grado…', guardarGrado)}>Guardar</button>
                           <button type="button" onClick={cancelarEdicionGrado}>Cancelar</button>
                         </>
                       ) : (
@@ -1173,7 +1166,7 @@ function ConfiguracionSistema() {
             <input id="new-section-name" type="text" value={nuevaSeccion} onChange={e => setNuevaSeccion(e.target.value)} placeholder="A" maxLength="10" />
           </div>
           <div className="actions">
-            <button type="button" onClick={crearSeccion}>Crear sección</button>
+            <button type="button" onClick={() => runOperation('Creando sección…', crearSeccion)}>Crear sección</button>
           </div>
           <div className="table-wrap">
             <table className="table">
@@ -1191,7 +1184,7 @@ function ConfiguracionSistema() {
                     <td className="inline-actions">
                       {editSeccionId === s.id ? (
                         <>
-                          <button type="button" onClick={guardarSeccion}>Guardar</button>
+                          <button type="button" onClick={() => runOperation('Guardando sección…', guardarSeccion)}>Guardar</button>
                           <button type="button" onClick={cancelarEdicionSeccion}>Cancelar</button>
                         </>
                       ) : (
@@ -1255,7 +1248,7 @@ function ConfiguracionSistema() {
               </button>
               <button
                 type="button"
-                onClick={crearAnioEscolar}
+                onClick={() => runOperation('Registrando año escolar…', crearAnioEscolar)}
                 className="configuracion-btn-primary"
                 disabled={yearCreateLoading}
               >
@@ -1301,7 +1294,7 @@ function ConfiguracionSistema() {
               </button>
               <button
                 type="button"
-                onClick={() => cambiarEstadoBimestre(periodStatusModal.period, periodStatusModal.active)}
+                onClick={() => runOperation('Actualizando bimestre…', () => cambiarEstadoBimestre(periodStatusModal.period, periodStatusModal.active))}
                 className={periodStatusModal.active ? 'configuracion-btn-primary' : 'configuracion-btn-danger'}
                 disabled={periodStatusLoading}
               >
@@ -1349,7 +1342,7 @@ function ConfiguracionSistema() {
               </button>
               <button
                 type="button"
-                onClick={confirmarCierre}
+                onClick={() => runOperation('Cerrando período escolar…', confirmarCierre)}
                 className="configuracion-btn-danger"
                 disabled={closeConfirmationLoading}
               >
@@ -1393,7 +1386,7 @@ function ConfiguracionSistema() {
               <button onClick={() => setModalConfig({ type: null })} className="configuracion-btn-secondary" disabled={deletingEntity}>
                 Cancelar
               </button>
-              <button onClick={confirmarEliminacion} className="configuracion-btn-danger" disabled={deletingEntity}>
+              <button onClick={() => runOperation('Eliminando registro…', confirmarEliminacion)} className="configuracion-btn-danger" disabled={deletingEntity}>
                 {deletingEntity ? 'Eliminando…' : 'Eliminar'}
               </button>
             </div>

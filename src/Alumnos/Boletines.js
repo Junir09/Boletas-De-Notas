@@ -1,9 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import '../assets/css/alumnos/boletines.css';
 import { api } from '../api';
 import logoDefault from '../assets/images/logo.png';
 import { redondearNota } from '../Docente/promedios';
 import { ChevronDown, Download, FileDown, Search } from 'lucide-react';
+import { useOperation } from '../OperationContext';
+import { useResourceInvalidation } from '../resourceInvalidation';
+import { readBoletaDesign } from '../boletaDesign';
 
 const normalizarNombre = (value) => String(value || '')
   .normalize('NFD')
@@ -77,6 +80,7 @@ const obtenerNotaDelEstudiante = async (actividadId, dni) => {
 };
 
 export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }) {
+  const runOperation = useOperation();
   const [actividades, setActividades] = useState([]);
   const [notas, setNotas] = useState({});
   const [loading, setLoading] = useState(false);
@@ -101,19 +105,27 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
     alineacionesTabla = []
   }) => {
     const config = JSON.parse(localStorage.getItem('config') || '{}');
+    const design = readBoletaDesign();
     const nombreInstitucion = String(config.institutionName || 'Institución Educativa');
     const codigoModular = String(config.modularCode || 'No configurado');
     const director = String(config.directorName || 'Director/a (por configurar)');
+    const firmaDirector = String(config.directorSignatureDataUrl || '');
+    const accentRgb = design.accentColor.match(/^#[0-9a-f]{6}$/i)
+      ? design.accentColor.slice(1).match(/.{2}/g).map((part) => parseInt(part, 16))
+      : [38, 55, 70];
+    const accentLightRgb = accentRgb.map((component) => Math.round(component + (255 - component) * 0.9));
     const marcaTiempo = Date.now().toString(36).toUpperCase();
     const codigoReporte = `INF-${marcaTiempo}`;
     const serie = `SER-${marcaTiempo}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
     const fechaEmision = new Date();
     const nombreAlumno = `${alumno.apellidos || ''} ${alumno.nombres || ''}`.trim();
     const QRCode = (await import('qrcode')).default;
-    const [qrReporte, qrSerie] = await Promise.all([
-      QRCode.toDataURL(`REPORTE:${codigoReporte}`, { errorCorrectionLevel: 'M', margin: 0, width: 96 }),
-      QRCode.toDataURL(`SERIE:${serie}`, { errorCorrectionLevel: 'M', margin: 0, width: 96 })
-    ]);
+    const [qrReporte, qrSerie] = design.showInternalCodes
+      ? await Promise.all([
+        QRCode.toDataURL(`REPORTE:${codigoReporte}`, { errorCorrectionLevel: 'M', margin: 0, width: 96 }),
+        QRCode.toDataURL(`SERIE:${serie}`, { errorCorrectionLevel: 'M', margin: 0, width: 96 })
+      ])
+      : [null, null];
     const { default: jsPDF } = await import('jspdf');
     const autoTable = (await import('jspdf-autotable')).default;
     const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
@@ -121,7 +133,28 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
     const H = doc.internal.pageSize.getHeight();
     const gradeColumnsPdf = gradeColumns;
     const dibujarMarcaAgua = () => {
-      doc.setTextColor(229, 233, 236);
+      if (!design.showWatermark) return;
+      if (design.watermarkImageDataUrl) {
+        const imageProperties = doc.getImageProperties(design.watermarkImageDataUrl);
+        const maxWidth = W * 0.7;
+        const maxHeight = H * 0.55;
+        const scale = Math.min(maxWidth / imageProperties.width, maxHeight / imageProperties.height);
+        const imageWidth = imageProperties.width * scale;
+        const imageHeight = imageProperties.height * scale;
+        doc.setGState(new doc.GState({ opacity: 0.07 }));
+        doc.addImage(
+          design.watermarkImageDataUrl,
+          'PNG',
+          (W - imageWidth) / 2,
+          (H - imageHeight) / 2,
+          imageWidth,
+          imageHeight
+        );
+        doc.setGState(new doc.GState({ opacity: 1 }));
+        return;
+      }
+      if (!design.showInstitutionName) return;
+      doc.setTextColor(245, 247, 248);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(34);
       doc.text(nombreInstitucion.toUpperCase(), W / 2, (112 + H - 115) / 2, {
@@ -133,37 +166,46 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
 
     doc.setProperties({ title: `${titulo} - ${nombreAlumno}` });
     dibujarMarcaAgua();
-    doc.setDrawColor(154, 163, 170);
+    doc.setDrawColor(...accentRgb);
     doc.setLineWidth(0.7);
     doc.rect(24, 18, W - 48, H - 30);
-    if (logoUrl) {
+    if (design.showLogo && logoUrl) {
       try {
         const format = logoUrl.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG';
         doc.addImage(logoUrl, format, 36, 28, 42, 42);
       } catch (_) {}
     }
-    doc.setTextColor(45, 55, 65);
+    doc.setTextColor(...accentRgb);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
-    doc.text(nombreInstitucion.toUpperCase(), 84, 45, { maxWidth: 150 });
+    if (design.showInstitutionName) {
+      doc.text(nombreInstitucion.toUpperCase(), 84, 45, { maxWidth: 150 });
+    }
     doc.setFontSize(13);
     doc.text(titulo, W / 2, 36, { align: 'center' });
-    doc.setFontSize(9);
-    doc.text('EDUCACIÓN BÁSICA REGULAR · NIVEL SECUNDARIA', W / 2, 51, { align: 'center' });
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7);
-    doc.text('REPORTE INFORMATIVO INSTITUCIONAL', W / 2, 64, { align: 'center' });
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
-    doc.text('CÓDIGO INTERNO', W - 156, 35, { align: 'right' });
-    doc.setFontSize(9);
-    doc.text(codigoReporte, W - 36, 50, { align: 'right' });
+    if (design.showSchoolLevel) {
+      doc.setFontSize(9);
+      doc.text('EDUCACIÓN BÁSICA REGULAR · NIVEL SECUNDARIA', W / 2, 51, { align: 'center' });
+    }
+    if (design.headerLabel.trim()) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      doc.text(design.headerLabel.trim().toUpperCase(), W / 2, 64, { align: 'center' });
+    }
+    if (design.showInternalCodes) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7);
+      doc.text('CÓDIGO INTERNO', W - 156, 35, { align: 'right' });
+      doc.setFontSize(9);
+      doc.text(codigoReporte, W - 36, 50, { align: 'right' });
+    }
 
     doc.setFont('helvetica', 'normal');
+    doc.setTextColor(45, 55, 65);
     doc.setFontSize(8);
     doc.text(doc.splitTextToSize(intro, W - 72), 36, 86);
 
-    const metadataStyles = { fillColor: [241, 243, 245], fontStyle: 'bold', textColor: [44, 54, 64] };
+    const metadataStyles = { fillColor: accentLightRgb, fontStyle: 'bold', textColor: accentRgb };
     const courseRows = [];
     const tablaPersonalizada = Array.isArray(columnasTabla) && columnasTabla.length > 0;
     if (!tablaPersonalizada) {
@@ -196,7 +238,7 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
               cells.push({
                 content: seccion.replace(/\s+/g, '\n'),
                 rowSpan: seccionRows.length,
-                styles: { fillColor: [232, 236, 239], fontStyle: 'bold', textColor: [44, 54, 64], valign: 'middle', halign: 'center' }
+                styles: { fillColor: accentLightRgb, fontStyle: 'bold', textColor: accentRgb, valign: 'middle', halign: 'center' }
               });
               primeraFilaSeccion = false;
             } else {
@@ -206,13 +248,13 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
               cells.push({
                 content: curso,
                 rowSpan: competencias.length,
-                styles: { fontStyle: 'bold', valign: 'middle', halign: 'center', fillColor: [246, 248, 251] }
+                styles: { fontStyle: 'bold', valign: 'middle', halign: 'center', fillColor: accentLightRgb }
               });
             } else {
               cells.push('');
             }
             cells.push(competencia || 'Sin competencia registrada');
-            cells.push(...gradeColumnsPdf.map((grade) => row.calificaciones[grade] || '—'));
+            cells.push(...gradeColumnsPdf.map((grade) => row.calificaciones[grade] ?? '—'));
             courseRows.push(cells);
           });
         });
@@ -229,16 +271,16 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
           { content: 'AÑO LECTIVO', colSpan: 3, styles: metadataStyles },
           ...gradeColumnsPdf.map((grade) => String(aniosPorGrado[grade] || '—'))
         ],
-        [
+        ...(design.showModularCode ? [[
           { content: 'CÓDIGO MODULAR DE LA IE', colSpan: 3, styles: metadataStyles },
           { content: codigoModular, colSpan: gradeColumnsPdf.length, styles: { halign: 'center' } }
-        ],
+        ]] : []),
         ...courseRows
       ];
     if (!tablaPersonalizada && estadosFinales) {
       tableBody.push([
-        { content: 'SITUACIÓN FINAL', colSpan: 3, styles: { fontStyle: 'bold', fillColor: [241, 243, 245] } },
-        ...estadosFinales.filter((_, index) => gradeColumnsPdf.includes(index + 1)).map((status) => ({ content: status, styles: { fontStyle: 'bold', fillColor: [241, 243, 245] } }))
+        { content: 'SITUACIÓN FINAL', colSpan: 3, styles: { fontStyle: 'bold', fillColor: accentLightRgb } },
+        ...estadosFinales.filter((_, index) => gradeColumnsPdf.includes(index + 1)).map((status) => ({ content: status, styles: { fontStyle: 'bold', fillColor: accentLightRgb } }))
       ]);
     }
 
@@ -264,7 +306,7 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
         valign: 'middle',
         halign: 'center'
       },
-      headStyles: { fillColor: [222, 227, 231], textColor: [35, 40, 45], fontStyle: 'bold' },
+      headStyles: { fillColor: accentLightRgb, textColor: accentRgb, fontStyle: 'bold' },
       columnStyles: tablaPersonalizada
         ? Object.fromEntries(columnasTabla.map((_, index) => [index, {
           cellWidth: anchosColumnasTabla[index],
@@ -279,62 +321,90 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
       showHead: 'everyPage',
       willDrawPage: (data) => {
         if (data.pageNumber > 1) dibujarMarcaAgua();
-        doc.setDrawColor(154, 163, 170);
+        doc.setDrawColor(...accentRgb);
         doc.rect(24, 18, W - 48, H - 30);
         if (data.pageNumber > 1) {
           doc.setFontSize(8);
+          doc.setTextColor(...accentRgb);
           doc.text(`${titulo} · ${nombreAlumno}`, 32, 38);
         }
       },
       didDrawPage: () => {
-        doc.setTextColor(90, 96, 101);
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(6);
-        doc.text('Documento informativo de la institución; no sustituye al certificado oficial emitido por MINEDU.', 30, H - 26, { maxWidth: W - 60 });
-        doc.text('Para validar estos datos, solicite confirmación directamente a la institución educativa.', 30, H - 16, { maxWidth: W - 60 });
+        if (design.showFooter) {
+          doc.setTextColor(90, 96, 101);
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(6);
+          doc.text('Documento informativo de la institución; no sustituye al certificado oficial emitido por MINEDU.', 30, H - 26, { maxWidth: W - 60 });
+          doc.text('Para validar estos datos, solicite confirmación directamente a la institución educativa.', 30, H - 16, { maxWidth: W - 60 });
+        }
       }
     });
 
     doc.setPage(doc.internal.getNumberOfPages());
     doc.setFont('helvetica', 'normal');
-    doc.setDrawColor(125, 132, 138);
+    doc.setDrawColor(...accentRgb);
     doc.setTextColor(95, 102, 108);
     doc.setFontSize(6.5);
-    doc.text(`Fecha de emisión: ${fechaEmision.toLocaleDateString('es-PE')}`, W - 30, H - 112, { align: 'right' });
-    doc.text(`Hora de emisión: ${fechaEmision.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}`, W - 30, H - 101, { align: 'right' });
-    doc.addImage(qrReporte, 'PNG', 32, H - 96, 36, 36);
-    doc.addImage(qrSerie, 'PNG', 76, H - 96, 36, 36);
-    doc.setFontSize(6);
-    doc.text(`N.° ${serie}`, 32, H - 43, { maxWidth: 105 });
-    const sealY = H - 56;
-    doc.setFontSize(5);
-    doc.circle(W - 173, sealY, 16, 'S');
-    doc.text('SELLO I.E.', W - 173, sealY + 2, { align: 'center' });
-    doc.line(W - 145, sealY, W - 30, sealY);
-    doc.setFontSize(7);
-    doc.text(director, W - 87, sealY + 12, { align: 'center', maxWidth: 110 });
-    doc.text('Director/a', W - 87, sealY + 21, { align: 'center' });
+    if (design.showIssueDate) {
+      doc.text(`Fecha de emisión: ${fechaEmision.toLocaleDateString('es-PE')}`, W - 30, H - 112, { align: 'right' });
+      doc.text(`Hora de emisión: ${fechaEmision.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}`, W - 30, H - 101, { align: 'right' });
+    }
+    if (design.showInternalCodes) {
+      doc.addImage(qrReporte, 'PNG', 32, H - 96, 36, 36);
+      doc.addImage(qrSerie, 'PNG', 76, H - 96, 36, 36);
+      doc.setFontSize(6);
+      doc.text(`N.° ${serie}`, 32, H - 43, { maxWidth: 105 });
+    }
+    if (design.showDirectorSignature) {
+      const signatureY = H - 56;
+      doc.line(W - 145, signatureY, W - 30, signatureY);
+      if (firmaDirector) {
+        const firmaProperties = doc.getImageProperties(firmaDirector);
+        const boxWidth = 110;
+        const boxHeight = 24;
+        const firmaRatio = firmaProperties.width / firmaProperties.height;
+        let firmaWidth = boxWidth;
+        let firmaHeight = boxHeight;
+        if (firmaRatio > boxWidth / boxHeight) {
+          firmaHeight = boxWidth / firmaRatio;
+        } else {
+          firmaWidth = boxHeight * firmaRatio;
+        }
+        doc.addImage(
+          firmaDirector,
+          'PNG',
+          W - 87 - firmaWidth / 2,
+          H - 82 + (boxHeight - firmaHeight) / 2,
+          firmaWidth,
+          firmaHeight
+        );
+      }
+      doc.setFontSize(7);
+      doc.text(director, W - 87, signatureY + 12, { align: 'center', maxWidth: 110 });
+      doc.text('Director/a', W - 87, signatureY + 21, { align: 'center' });
+    }
     doc.save(nombreArchivo);
   };
 
-  useEffect(() => {
-    const loadLogo = async () => {
-      try {
-        const cfg = JSON.parse(localStorage.getItem('config') || '{}');
-        if (cfg.logoDataUrl) {
-          setLogoUrl(cfg.logoDataUrl);
-        } else {
-          // Cargar logo por defecto
-          const resp = await fetch(logoDefault);
-          const blob = await resp.blob();
-          const reader = new FileReader();
-          reader.onloadend = () => setLogoUrl(reader.result);
-          reader.readAsDataURL(blob);
-        }
-      } catch (_) {}
-    };
-    loadLogo();
+  const cargarLogo = useCallback(async () => {
+    try {
+      const cfg = JSON.parse(localStorage.getItem('config') || '{}');
+      if (cfg.logoDataUrl) {
+        setLogoUrl(cfg.logoDataUrl);
+        return;
+      }
+      const response = await fetch(logoDefault);
+      const blob = await response.blob();
+      const reader = new FileReader();
+      reader.onloadend = () => setLogoUrl(reader.result);
+      reader.readAsDataURL(blob);
+    } catch (error) {
+      console.error('No se pudo cargar el logo institucional de la boleta.', error);
+    }
   }, []);
+
+  useEffect(() => { cargarLogo(); }, [cargarLogo]);
+  useResourceInvalidation('institution', cargarLogo);
 
   useEffect(() => {
     if (alumno && cursoSel) cargarBoletas(cursoSel);
@@ -434,6 +504,11 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
       setBoletaStatus(e.message || 'No se pudieron cargar las actividades del curso.');
     } finally { setLoading(false); }
   };
+
+  useResourceInvalidation(['activities', 'notes', 'school-years', 'report-cards', 'graduates'], () => {
+    if (cursoSel) return cargarBoletas(cursoSel);
+    return undefined;
+  });
 
   const obtenerNotaActual = async (actividadId) => {
     try {
@@ -961,6 +1036,7 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
               id="boletas-course-select"
               value={cursoSel || ''}
               onChange={(event) => onChangeCursoSel && onChangeCursoSel(Number(event.target.value) || 0)}
+              disabled={loading}
             >
               {cursos.map((curso) => (
                 <option key={curso.id} value={curso.id}>{mostrarNombreCurso(curso.nombre)}</option>
@@ -970,19 +1046,19 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
           </div>
         </div>
         <div className="boletas-export-actions">
-          <button className="boletas-button boletas-button-primary" onClick={exportPDFAnual} disabled={!alumno || loading}>
+          <button className="boletas-button boletas-button-primary" onClick={() => runOperation('Generando boleta anual…', exportPDFAnual)} disabled={!alumno || loading}>
             <Download size={16} aria-hidden="true" />
             <span>Boleta anual (PDF)</span>
           </button>
           <button
             className="boletas-button boletas-button-outline"
-            onClick={exportPDFPromedioCurso}
+            onClick={() => runOperation('Generando promedio del curso…', exportPDFPromedioCurso)}
             disabled={!alumno || !cursoSel || loading}
           >
             <Download size={16} aria-hidden="true" />
             <span>Promedio por curso</span>
           </button>
-          <button className="boletas-button boletas-button-outline" onClick={exportPDFCalificacionesCurso} disabled={!alumno || !cursoSel || loading}>
+          <button className="boletas-button boletas-button-outline" onClick={() => runOperation('Generando calificaciones del curso…', exportPDFCalificacionesCurso)} disabled={!alumno || !cursoSel || loading}>
             <Download size={16} aria-hidden="true" />
             <span>Calificaciones / Prácticas por curso</span>
           </button>
@@ -1017,7 +1093,7 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
                     <div className="boletas-archive-downloads">
                       <button
                         className="boletas-download-row"
-                        onClick={() => exportPDFArchivada(archive)}
+                        onClick={() => runOperation('Generando boleta archivada…', () => exportPDFArchivada(archive))}
                         disabled={loading}
                         aria-label={`Descargar boleta bimestral desaprobatoria del año ${archive.anio}`}
                       >
@@ -1031,7 +1107,7 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
                             <button
                               className="boletas-download-row"
                               key={`${archive.id}-${curso.id || curso.curso}`}
-                              onClick={() => exportPDFArchivadaCurso(archive, curso)}
+                              onClick={() => runOperation('Generando calificaciones archivadas…', () => exportPDFArchivadaCurso(archive, curso))}
                               disabled={loading}
                               aria-label={`Descargar calificaciones del curso ${mostrarNombreCurso(curso.curso)} del año ${archive.anio}`}
                             >
@@ -1134,7 +1210,7 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
                       <td className="boletas-action-cell">
                         <button
                           className="boletas-download-row"
-                          onClick={() => exportPDFActividad(actividad)}
+                          onClick={() => runOperation('Generando boleta de actividad…', () => exportPDFActividad(actividad))}
                           disabled={loading}
                           aria-label={`Descargar PDF de ${actividad.nombre}`}
                         >

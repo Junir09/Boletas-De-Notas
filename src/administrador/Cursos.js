@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import '../assets/css/admin/cursos.css';
 import { api } from '../api';
 import { Edit, Trash2 } from 'lucide-react';
+import { useOperation } from '../OperationContext';
 
 const normalizarTexto = (texto) => String(texto || '')
   .normalize('NFD')
@@ -29,6 +30,7 @@ const formatearNombreCompetencia = (nombre) => {
 };
 
 function Cursos() {
+  const runOperation = useOperation();
   const [cursosDisponibles, setCursosDisponibles] = useState([]);
   const [cursos, setCursos] = useState([]);
   const [clasificacionesCursos, setClasificacionesCursos] = useState([]);
@@ -48,9 +50,11 @@ function Cursos() {
   const [editDescripcion, setEditDescripcion] = useState('');
   const [competenciaCursoId, setCompetenciaCursoId] = useState(0);
   const [competencias, setCompetencias] = useState([]);
+  const [competenciasLoading, setCompetenciasLoading] = useState(false);
   const [competenciaNombre, setCompetenciaNombre] = useState('');
   const [editCompetenciaId, setEditCompetenciaId] = useState(0);
   const [editCompetenciaNombre, setEditCompetenciaNombre] = useState('');
+  const competenciasRequestId = useRef(0);
 
   const closeModal = () => setModal({ visible: false, type: 'success', message: '' });
 
@@ -109,20 +113,28 @@ function Cursos() {
   };
 
   const cargarCompetencias = async (courseId) => {
+    const requestId = competenciasRequestId.current + 1;
+    competenciasRequestId.current = requestId;
     if (!courseId) {
       setCompetencias([]);
+      setCompetenciasLoading(false);
       return true;
     }
+    setCompetenciasLoading(true);
     try {
       const response = await fetch(api(`/api/cursos/${courseId}/competencias`));
       const result = await response.json();
       if (!response.ok || !result.ok || !Array.isArray(result.data)) throw new Error(result.error || 'No se pudieron cargar las competencias');
+      if (requestId !== competenciasRequestId.current) return false;
       setCompetencias(result.data);
       return true;
     } catch (e) {
+      if (requestId !== competenciasRequestId.current) return false;
       setCompetencias([]);
       setModal({ visible: true, type: 'error', message: e.message || 'No se pudieron cargar las competencias' });
       return false;
+    } finally {
+      if (requestId === competenciasRequestId.current) setCompetenciasLoading(false);
     }
   };
 
@@ -134,6 +146,7 @@ function Cursos() {
   useEffect(() => {
     cargarCompetencias(competenciaCursoId);
   }, [competenciaCursoId]);
+
   useEffect(() => {
     const onUpdate = () => { cargarDatos(); };
     const onFocus = () => { cargarDatos(); };
@@ -424,7 +437,7 @@ function Cursos() {
             />
           </div>
           <div className="actions actions-row">
-            <button type="button" onClick={crearCurso}>Crear curso</button>
+            <button type="button" onClick={() => runOperation('Creando curso…', crearCurso)}>Crear curso</button>
           </div>
         </section>
 
@@ -465,11 +478,11 @@ function Cursos() {
                           </button>
                         ) : (
                           <>
-                            <button type="button" onClick={guardarEdicion}>Guardar</button>
+                            <button type="button" onClick={() => runOperation('Guardando curso…', guardarEdicion)}>Guardar</button>
                             <button type="button" onClick={cancelarEdicion}>Cancelar</button>
                           </>
                         )}
-                        <button type="button" onClick={() => eliminarCurso(c.id)} title="Eliminar">
+                        <button type="button" onClick={() => runOperation('Eliminando curso…', () => eliminarCurso(c.id))} title="Eliminar">
                           <Trash2 size={16} />
                         </button>
                       </td>
@@ -515,7 +528,7 @@ function Cursos() {
           </div>
         </div>
         <div className="actions">
-          <button type="button" onClick={crearAsignacionCursoGrado}>Asignar curso</button>
+          <button type="button" onClick={() => runOperation('Asignando curso…', crearAsignacionCursoGrado)}>Asignar curso</button>
         </div>
         <div className="table">
           <table>
@@ -532,7 +545,7 @@ function Cursos() {
                     <button
                       type="button"
                       className="btn-delete-assignment"
-                      onClick={() => eliminarAsignacion(assignment.id)}
+                      onClick={() => runOperation('Eliminando asignación…', () => eliminarAsignacion(assignment.id))}
                       title={`Eliminar asignación de ${formatearNombreCurso(assignment.curso)}`}
                       aria-label={`Eliminar asignación de ${formatearNombreCurso(assignment.curso)}`}
                     >
@@ -592,7 +605,7 @@ function Cursos() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => clasificarCurso(category.type, category.selectedId)}
+                    onClick={() => runOperation('Guardando clasificación…', () => clasificarCurso(category.type, category.selectedId))}
                     disabled={!category.selectedId}
                   >
                     Agregar
@@ -609,7 +622,7 @@ function Cursos() {
                             <button
                               type="button"
                               className="btn-delete-assignment"
-                              onClick={() => quitarClasificacion(course.curso_id)}
+                              onClick={() => runOperation('Quitando clasificación…', () => quitarClasificacion(course.curso_id))}
                               title={`Quitar clasificación de ${formatearNombreCurso(course.nombre)}`}
                               aria-label={`Quitar clasificación de ${formatearNombreCurso(course.nombre)}`}
                             >
@@ -638,6 +651,7 @@ function Cursos() {
           <select
             id="competency-course"
             value={competenciaCursoId || ''}
+            disabled={competenciasLoading}
             onChange={(event) => {
               setCompetenciaCursoId(Number(event.target.value) || 0);
               setCompetenciaNombre('');
@@ -648,6 +662,7 @@ function Cursos() {
             {cursos.map((course) => <option key={course.id} value={course.id}>{formatearNombreCurso(course.nombre)}</option>)}
           </select>
         </div>
+        {competenciasLoading && <p className="competency-loading" role="status" aria-live="polite">Cargando competencias…</p>}
         {competenciaCursoId > 0 && (
           <>
             <div className="competency-limit">{competencias.length}/4 competencias registradas</div>
@@ -663,7 +678,7 @@ function Cursos() {
                   placeholder={obtenerPlaceholderCompetencia()}
                 />
               </div>
-              <button type="button" onClick={crearCompetencia} disabled={competencias.length >= 4}>
+              <button type="button" onClick={() => runOperation('Creando competencia…', crearCompetencia)} disabled={competenciasLoading || competencias.length >= 4}>
                 Agregar competencia
               </button>
             </div>
@@ -688,7 +703,7 @@ function Cursos() {
                       <td className="inline-actions">
                         {Number(editCompetenciaId) === Number(competency.id) ? (
                           <>
-                            <button type="button" onClick={guardarCompetencia}>Guardar</button>
+                            <button type="button" onClick={() => runOperation('Guardando competencia…', guardarCompetencia)} disabled={competenciasLoading}>Guardar</button>
                             <button type="button" onClick={cancelarEdicionCompetencia}>Cancelar</button>
                           </>
                         ) : (
@@ -705,7 +720,8 @@ function Cursos() {
                             <button
                               type="button"
                               className="btn-delete-competency"
-                              onClick={() => eliminarCompetencia(competency)}
+                              onClick={() => runOperation('Eliminando competencia…', () => eliminarCompetencia(competency))}
+                              disabled={competenciasLoading}
                               title={`Eliminar ${formatearNombreCompetencia(competency.nombre)}`}
                               aria-label={`Eliminar ${formatearNombreCompetencia(competency.nombre)}`}
                             >

@@ -1,3 +1,5 @@
+import { invalidateApiMutation } from './resourceInvalidation';
+
 const DEFAULT_BASE = process.env.NODE_ENV === 'production' ? '' : 'http://localhost:5000';
 export const API_BASE = (process.env.REACT_APP_API_URL && process.env.REACT_APP_API_URL.trim()) || DEFAULT_BASE;
 export const api = (path) => {
@@ -60,13 +62,15 @@ export const authHeaders = (extra = {}) => {
   return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
 };
 
-if (typeof window !== 'undefined' && window.fetch) {
+const FETCH_WRAPPER_MARKER = Symbol.for('boletas.api.fetch-wrapper');
+
+if (typeof window !== 'undefined' && window.fetch && !window.fetch[FETCH_WRAPPER_MARKER]) {
   const originalFetch = window.fetch.bind(window);
-  window.fetch = (input, init = {}) => {
+  const wrappedFetch = async (input, init = {}) => {
     const url = typeof input === 'string' ? input : input && input.url;
     const isApiRequest = Boolean(url && url.includes('/api/'));
+    const method = String(init.method || (input && input.method) || 'GET').toUpperCase();
     if (isApiRequest) {
-      const method = String(init.method || (input && input.method) || 'GET').toUpperCase();
       if (method === 'GET') init = { ...init, cache: 'no-store' };
       const token = getAuthToken();
       if (token) {
@@ -75,6 +79,10 @@ if (typeof window !== 'undefined' && window.fetch) {
         init = { ...init, headers };
       }
     }
-    return originalFetch(input, init);
+    const response = await originalFetch(input, init);
+    if (isApiRequest) invalidateApiMutation(url, method, response.ok);
+    return response;
   };
+  wrappedFetch[FETCH_WRAPPER_MARKER] = true;
+  window.fetch = wrappedFetch;
 }

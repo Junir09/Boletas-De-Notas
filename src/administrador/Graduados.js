@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Trash2, Award } from 'lucide-react';
+import { Download, Trash2, Award, AlertTriangle } from 'lucide-react';
 import { api } from '../api';
 import '../assets/css/admin/graduados.css';
+import { useOperation } from '../OperationContext';
 
 const mostrarNombreInstitucion = () => {
   try {
@@ -13,10 +14,14 @@ const mostrarNombreInstitucion = () => {
 };
 
 function Graduados() {
+  const runOperation = useOperation();
   const [graduados, setGraduados] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [mensaje, setMensaje] = useState('');
+  const [graduadoPendiente, setGraduadoPendiente] = useState(null);
+  const [eliminando, setEliminando] = useState(false);
+  const [errorEliminar, setErrorEliminar] = useState('');
 
   const cargar = async () => {
     setLoading(true);
@@ -35,16 +40,30 @@ function Graduados() {
 
   useEffect(() => { cargar(); }, []);
 
-  const eliminar = async (graduado) => {
-    if (!window.confirm(`¿Quitar a ${graduado.nombres} ${graduado.apellidos} de la sección de graduados?`)) return;
+  useEffect(() => {
+    if (!graduadoPendiente) return undefined;
+    const manejarTecla = (event) => {
+      if (event.key === 'Escape' && !eliminando) setGraduadoPendiente(null);
+    };
+    window.addEventListener('keydown', manejarTecla);
+    return () => window.removeEventListener('keydown', manejarTecla);
+  }, [graduadoPendiente, eliminando]);
+
+  const confirmarEliminacion = async () => {
+    if (!graduadoPendiente || eliminando) return;
+    setEliminando(true);
+    setErrorEliminar('');
     try {
-      const response = await fetch(api(`/api/estudiantes-graduados/${graduado.id}`), { method: 'DELETE' });
+      const response = await fetch(api(`/api/estudiantes-graduados/${graduadoPendiente.id}`), { method: 'DELETE' });
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error(result.error || 'No se pudo eliminar');
       setMensaje('Graduado eliminado.');
+      setGraduadoPendiente(null);
       await cargar();
     } catch (e) {
-      setMensaje(e.message || 'No se pudo eliminar');
+      setErrorEliminar(e.message || 'No se pudo eliminar');
+    } finally {
+      setEliminando(false);
     }
   };
 
@@ -142,10 +161,10 @@ function Graduados() {
                   <td>{graduado.seccion || '—'}</td>
                   <td>{graduado.promedio_final ?? '—'}</td>
                   <td className="graduados-actions">
-                    <button type="button" onClick={() => descargarCertificado(graduado)} title="Descargar certificado anual" aria-label={`Descargar certificado de ${graduado.nombres} ${graduado.apellidos}`}>
+                    <button type="button" onClick={() => runOperation('Generando certificado…', () => descargarCertificado(graduado))} title="Descargar certificado anual" aria-label={`Descargar certificado de ${graduado.nombres} ${graduado.apellidos}`}>
                       <Download size={16} /> PDF
                     </button>
-                    <button type="button" className="graduados-delete" onClick={() => eliminar(graduado)} title="Eliminar graduado" aria-label={`Eliminar a ${graduado.nombres} ${graduado.apellidos}`}>
+                    <button type="button" className="graduados-delete" onClick={() => { setGraduadoPendiente(graduado); setErrorEliminar(''); }} title="Eliminar graduado" aria-label={`Eliminar a ${graduado.nombres} ${graduado.apellidos}`}>
                       <Trash2 size={16} />
                     </button>
                   </td>
@@ -156,6 +175,35 @@ function Graduados() {
               )}
             </tbody>
           </table>
+        </div>
+      )}
+      {graduadoPendiente && (
+        <div className="graduados-modal-backdrop" onMouseDown={(event) => {
+          if (event.target === event.currentTarget && !eliminando) setGraduadoPendiente(null);
+        }}>
+          <section
+            className="graduados-delete-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="graduados-delete-title"
+            aria-describedby="graduados-delete-description"
+          >
+            <span className="graduados-delete-icon" aria-hidden="true"><AlertTriangle size={22} /></span>
+            <h2 id="graduados-delete-title">Eliminar graduado</h2>
+            <p id="graduados-delete-description">
+              ¿Deseas quitar a <strong>{graduadoPendiente.nombres} {graduadoPendiente.apellidos}</strong> de la lista de graduados?
+              Esta acción elimina el registro de graduación, pero no las calificaciones históricas del estudiante.
+            </p>
+            {errorEliminar && <p className="graduados-delete-error" role="alert">{errorEliminar}</p>}
+            <div className="graduados-delete-actions">
+              <button type="button" className="graduados-cancel" onClick={() => setGraduadoPendiente(null)} disabled={eliminando} autoFocus>
+                Cancelar
+              </button>
+              <button type="button" className="graduados-confirm-delete" onClick={() => runOperation('Eliminando graduado…', confirmarEliminacion)} disabled={eliminando}>
+                {eliminando ? 'Eliminando…' : 'Sí, eliminar'}
+              </button>
+            </div>
+          </section>
         </div>
       )}
     </div>

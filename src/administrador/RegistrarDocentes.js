@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import '../assets/css/admin/registrar-docentes.css';
 import { api } from '../api';
+import { useOperation } from '../OperationContext';
 
 function RegistrarDocentes() {
+  const runOperation = useOperation();
   const [dni, setDni] = useState('');
   const [apellidosNombres, setApellidosNombres] = useState('');
   const [descripcion, setDescripcion] = useState('');
@@ -114,7 +116,7 @@ function RegistrarDocentes() {
         {success && <div className="status-success" role="status">{success}</div>}
 
         <div className="actions">
-          <button type="button" onClick={registrarDocente} disabled={loading}>
+          <button type="button" onClick={() => runOperation('Registrando docente…', registrarDocente)} disabled={loading}>
             {loading ? 'Registrando…' : 'Registrar docente'}
           </button>
         </div>

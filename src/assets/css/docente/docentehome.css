@@ -63,7 +63,7 @@ html, body {
   box-sizing: border-box;
   width: 264px;
   height: 100vh;
-  padding: 26px 18px 18px;
+  padding: 16px 14px 12px;
   border-right: 1px solid rgba(224, 233, 248, 0.08);
   color: #e9eef8;
   background: linear-gradient(165deg, #101d36 0%, #14223e 100%);
@@ -71,20 +71,27 @@ html, body {
 
 .docente-brand {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
   min-width: 0;
-  padding: 0 7px;
+  padding: 0 4px;
   color: #f8faff;
-  font-size: 0.88rem;
+  font-size: 0.8rem;
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 1.25;
 }
 
 .docente-brand span {
-  flex: 1;
+  display: -webkit-box;
+  flex: 1 1 0;
+  min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .docente-brand > svg {
@@ -93,8 +100,8 @@ html, body {
 }
 
 .docente-brand-logo {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   flex: 0 0 auto;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 10px;
@@ -104,10 +111,11 @@ html, body {
 
 .docente-profile {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
-  gap: 11px;
-  margin-top: 30px;
-  padding: 14px 11px;
+  gap: 9px;
+  margin-top: 16px;
+  padding: 9px 10px;
   border: 1px solid rgba(219, 230, 250, 0.11);
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.055);
@@ -115,8 +123,8 @@ html, body {
 
 .docente-avatar {
   display: grid;
-  width: 39px;
-  height: 39px;
+  width: 32px;
+  height: 32px;
   flex: 0 0 auto;
   place-items: center;
   border-radius: 12px;
@@ -128,30 +136,44 @@ html, body {
 
 .docente-profile-copy {
   display: flex;
+  flex: 1;
   min-width: 0;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .docente-profile-copy strong {
+  display: block;
   overflow: hidden;
+  min-width: 0;
+  width: 100%;
   color: #f7f9ff;
   font-size: 0.78rem;
   font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
   text-overflow: ellipsis;
+  text-transform: capitalize;
   white-space: nowrap;
 }
 
 .docente-profile-copy span {
   color: #aebbd2;
-  font-size: 0.68rem;
+  font-size: 0.65rem;
+  line-height: 1.25;
 }
 
 .docente-nav {
   display: flex;
+  min-height: 0;
+  flex: 1;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 34px;
+  gap: 7px;
+  margin-top: 16px;
+  padding-right: 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .docente-nav button,
@@ -159,64 +181,68 @@ html, body {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   width: 100%;
-  padding: 12px 13px;
+  min-height: 34px;
+  padding: 4px 10px;
   border: 0;
   border-radius: 10px;
-  color: #b6c2d7;
+  color: #aebbd2;
   background: transparent;
   cursor: pointer;
-  font-size: 0.83rem;
+  font-size: 0.79rem;
   font-weight: 500;
   text-align: left;
-  transition: background 160ms ease, color 160ms ease, transform 160ms ease;
+  transition: color 160ms ease, background 160ms ease;
 }
 
-.docente-nav button:hover,
+.docente-nav button svg,
+.docente-logout svg {
+  flex: 0 0 auto;
+}
+
+.docente-nav button:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.07);
+}
+
 .docente-logout:hover {
   color: #fff;
   background: rgba(255, 255, 255, 0.075);
 }
 
-.docente-nav button:active,
-.docente-logout:active {
-  transform: translateY(1px);
-}
-
 .docente-nav button.active {
   color: #fff;
-  background: rgba(74, 112, 190, 0.24);
+  background: rgba(93, 128, 196, 0.23);
 }
 
 .docente-nav button.active::before {
   position: absolute;
-  top: 10px;
-  bottom: 10px;
+  top: 9px;
+  bottom: 9px;
   left: 0;
   width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: #83a8ff;
+  border-radius: 0 4px 4px 0;
+  background: #8eafff;
   content: "";
-}
-
-.docente-nav button.active svg {
-  color: #a9c1ff;
 }
 
 .docente-nav button:focus-visible,
 .docente-logout:focus-visible {
-  outline: 3px solid #a9c1ff;
-  outline-offset: 3px;
+  outline: 2px solid #a7bfff;
+  outline-offset: 2px;
 }
 
 .docente-sidebar-bottom {
+  flex: 0 0 auto;
   margin-top: auto;
-  padding-top: 15px;
+  padding-top: 10px;
   border-top: 1px solid rgba(224, 233, 248, 0.12);
 }
 
 .docente-logout {
+  min-height: 34px;
+  padding: 6px 10px;
   color: #d3dced;
 }
 
@@ -273,15 +299,18 @@ html, body {
   }
 
   .docente-profile {
-    margin-top: 14px;
-    padding: 10px;
+    margin-top: 15px;
+    padding: 9px 10px;
   }
 
   .docente-nav {
+    flex: 0 0 auto;
     flex-direction: row;
     flex-wrap: wrap;
-    gap: 5px;
-    margin-top: 14px;
+    gap: 7px;
+    margin-top: 15px;
+    overflow: visible;
+    overscroll-behavior: auto;
   }
 
   .docente-nav button {
@@ -306,12 +335,12 @@ html, body {
 
   .docente-sidebar-bottom {
     margin-top: 8px;
-    padding-top: 8px;
+    padding-top: 9px;
   }
 
   .docente-logout {
     justify-content: center;
-    padding: 9px;
+    padding: 8px 10px;
   }
 
   .docente-content {

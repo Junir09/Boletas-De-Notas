@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import '../assets/css/docente/reportes.css';
 import { api, getAuthDni } from '../api';
 import { promedioDeActividades, redondearNota } from './promedios';
 import { Download, Filter, UsersRound, TrendingUp, CircleCheck } from 'lucide-react';
+import { useOperation } from '../OperationContext';
+import { useResourceInvalidation } from '../resourceInvalidation';
 
 const NOTA_MINIMA_APROBATORIA = 11;
 
@@ -19,6 +21,13 @@ const formatearCurso = (value) => {
   if (normalizado === 'matematicas') return 'Matemáticas';
   return curso.replace(/\beducacion\b/i, 'Educación');
 };
+
+const formatearNombreCompleto = (value) => String(value || '')
+  .trim()
+  .toLowerCase()
+  .replace(/(^|[\s'’-])([a-záéíóúüñ])/gi, (match, separator, letter) => (
+    `${separator}${letter.toUpperCase()}`
+  ));
 
 const formatearGrado = (value) => {
   const grado = String(value || '').trim();
@@ -38,6 +47,7 @@ const escaparHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (characte
 }[character]));
 
 export default function Reportes() {
+  const runOperation = useOperation();
   const [cursos, setCursos] = useState([]);
   const [asignaciones, setAsignaciones] = useState({});
   const [cursoId, setCursoId] = useState(0);
@@ -56,48 +66,41 @@ export default function Reportes() {
   const [reporteCargado, setReporteCargado] = useState(false);
   const [errorCarga, setErrorCarga] = useState('');
 
-  useEffect(() => {
-    const loadLogo = async () => {
-      try {
-        const cfg = JSON.parse(localStorage.getItem('config') || '{}');
-        setNombreInstitucion(String(cfg.institutionName || 'Institución Educativa').trim() || 'Institución Educativa');
-        setLogoUrl(String(cfg.logoDataUrl || ''));
-      } catch (error) {
-        console.error('No se pudo cargar la identidad institucional del reporte.', error);
+  const cargarIdentidad = useCallback(() => {
+    try {
+      const cfg = JSON.parse(localStorage.getItem('config') || '{}');
+      setNombreInstitucion(String(cfg.institutionName || 'Institución Educativa').trim() || 'Institución Educativa');
+      setLogoUrl(String(cfg.logoDataUrl || ''));
+    } catch (error) {
+      console.error('No se pudo cargar la identidad institucional del reporte.', error);
+    }
+  }, []);
+
+  useEffect(() => { cargarIdentidad(); }, [cargarIdentidad]);
+  useResourceInvalidation('institution', cargarIdentidad);
+
+  const cargarNotaMinima = useCallback(async () => {
+    try {
+      const response = await fetch(api('/api/periodos-escolares/activo'));
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        throw new Error(result.error || 'No se pudo cargar la nota mínima aprobatoria');
       }
-    };
-    loadLogo();
+      const minimum = Number(result.data?.promedio_minimo);
+      const year = Number(result.data?.anio);
+      setNotaMinimaAprobatoria(Number.isFinite(minimum) ? minimum : null);
+      setAnioEscolar(Number.isInteger(year) && year > 0 ? year : new Date().getFullYear());
+    } catch (error) {
+      console.error('No se pudo cargar la nota mínima aprobatoria para los reportes.', error);
+      setNotaMinimaAprobatoria(null);
+    }
   }, []);
 
   useEffect(() => {
-    cargarBase();
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    const cargarNotaMinima = async () => {
-      try {
-        const response = await fetch(api('/api/periodos-escolares/activo'));
-        const result = await response.json();
-        if (!response.ok || !result.ok) {
-          throw new Error(result.error || 'No se pudo cargar la nota mínima aprobatoria');
-        }
-        const minimum = Number(result.data?.promedio_minimo);
-        const year = Number(result.data?.anio);
-        if (active) {
-          setNotaMinimaAprobatoria(Number.isFinite(minimum) ? minimum : null);
-          setAnioEscolar(Number.isInteger(year) && year > 0 ? year : new Date().getFullYear());
-        }
-      } catch (error) {
-        console.error('No se pudo cargar la nota mínima aprobatoria para los reportes.', error);
-        if (active) setNotaMinimaAprobatoria(null);
-      }
-    };
     cargarNotaMinima();
-    return () => { active = false; };
-  }, []);
+  }, [cargarNotaMinima]);
 
-  const cargarBase = async () => {
+  const cargarBase = useCallback(async () => {
     try {
       const dni = getAuthDni();
       if (!dni) return;
@@ -120,13 +123,20 @@ export default function Reportes() {
         map[it.curso_id].push({ grado: it.grado, seccion: it.seccion, alumnos: it.alumnos, grado_id: it.grado_id, seccion_id: it.seccion_id });
       }
       setAsignaciones(map);
+      return map;
     } catch (e) {
       setCursos([]);
       setAsignaciones({});
+      setErrorCarga(e.message || 'No se pudo cargar la información del docente');
+      return null;
     }
-  };
+  }, []);
 
-  const cargarDatos = async () => {
+  useEffect(() => {
+    cargarBase();
+  }, [cargarBase]);
+
+  const cargarDatos = async (asignacionesActuales = asignaciones) => {
     if (!cursoId) return;
     setLoading(true);
     setErrorCarga('');
@@ -142,7 +152,7 @@ export default function Reportes() {
       const listAlumnos = jA.data;
       setAlumnos(listAlumnos);
       const contexts = new Map();
-      const selectedAssignments = (asignaciones[cursoId] || []).filter((assignment) => (
+      const selectedAssignments = (asignacionesActuales[cursoId] || []).filter((assignment) => (
         (!gradoId || Number(assignment.grado_id) === Number(gradoId))
         && (!seccionId || assignment.seccion_id == null || Number(assignment.seccion_id) === Number(seccionId))
       ));
@@ -204,6 +214,17 @@ export default function Reportes() {
     }
   };
 
+  useResourceInvalidation(['students', 'activities', 'notes', 'school-years', 'assignments', 'courses'], async (invalidated) => {
+    let updatedAssignments = asignaciones;
+    if (invalidated.has('assignments') || invalidated.has('courses')) {
+      updatedAssignments = await cargarBase();
+      if (!updatedAssignments) return;
+    }
+    if (invalidated.has('school-years')) await cargarNotaMinima();
+    if (['students', 'activities', 'notes', 'school-years', 'assignments', 'courses']
+      .some((resource) => invalidated.has(resource))) await cargarDatos(updatedAssignments);
+  });
+
   const query = normalizarTexto(busqueda);
   const alumnosVisibles = alumnos.filter((alumno) => (
     !query || normalizarTexto(`${alumno.dni} ${alumno.apellidos} ${alumno.nombres}`).includes(query)
@@ -239,7 +260,7 @@ export default function Reportes() {
         : 'Desaprobado';
     return {
       dni: alumno.dni,
-      nombreCompleto: `${alumno.apellidos || ''} ${alumno.nombres || ''}`.trim(),
+      nombreCompleto: formatearNombreCompleto(`${alumno.apellidos || ''} ${alumno.nombres || ''}`),
       gradoSeccion: `${grado || '—'} / ${seccion || '—'}`,
       bimestres,
       promedioFinal,
@@ -362,7 +383,7 @@ export default function Reportes() {
           body: group.rows.map((item) => item.values),
           startY: cursorY + 8,
           styles: { fontSize: 8.5, cellPadding: 5, textColor: [71, 85, 105], lineColor: [229, 234, 241] },
-          headStyles: { fillColor: [237, 242, 250], textColor: [55, 72, 101], fontStyle: 'bold' },
+          headStyles: { fillColor: [247, 248, 250], textColor: [55, 65, 81], fontStyle: 'bold' },
           columnStyles: {
             3: { halign: 'center' },
             4: { halign: 'center' },
@@ -375,27 +396,13 @@ export default function Reportes() {
           willDrawPage: dibujarEncabezado,
           didParseCell: ({ section, column, cell }) => {
             if (section === 'head' && column.index === 7) {
-              cell.styles.fillColor = [221, 232, 255];
-              cell.styles.textColor = [46, 82, 164];
+              cell.styles.fillColor = [247, 248, 250];
+              cell.styles.textColor = [55, 65, 81];
               cell.styles.halign = 'center';
             }
             if (section === 'body' && column.index >= 3 && column.index <= 7) {
               cell.styles.halign = 'center';
-              const grade = Number(cell.raw);
-              if (Number.isFinite(grade)) {
-                if (grade < NOTA_MINIMA_APROBATORIA) {
-                  cell.styles.fillColor = [255, 240, 241];
-                  cell.styles.textColor = [169, 71, 84];
-                } else if (column.index === 7) {
-                  cell.styles.fillColor = [234, 247, 239];
-                  cell.styles.textColor = [39, 119, 83];
-                } else {
-                  cell.styles.fillColor = [237, 243, 255];
-                  cell.styles.textColor = [46, 82, 164];
-                }
-              } else {
-                cell.styles.textColor = [130, 144, 164];
-              }
+              cell.styles.fillColor = [255, 255, 255];
             }
             if (section === 'body' && column.index === 8) {
               cell.styles.halign = 'center';
@@ -406,20 +413,21 @@ export default function Reportes() {
           didDrawCell: ({ section, column, cell }) => {
             if (section !== 'body' || column.index !== 8) return;
             const status = String(cell.raw || '');
-            const palette = status === 'Aprobado'
-              ? { fill: [234, 247, 239], text: [39, 119, 83] }
-              : status === 'Desaprobado'
-                ? { fill: [255, 240, 241], text: [169, 71, 84] }
-                : { fill: [240, 243, 247], text: [111, 126, 148] };
             doc.setFont('helvetica', 'bold');
             doc.setFontSize(8);
             const badgeWidth = Math.min(cell.width - 12, doc.getTextWidth(status) + 16);
             const badgeHeight = Math.min(cell.height - 6, 15);
             const badgeX = cell.x + (cell.width - badgeWidth) / 2;
             const badgeY = cell.y + (cell.height - badgeHeight) / 2;
-            doc.setFillColor(...palette.fill);
+            const textColor = status === 'Aprobado'
+              ? [40, 112, 74]
+              : status === 'Desaprobado'
+                ? [163, 66, 66]
+                : [75, 85, 99];
+            doc.setDrawColor(215, 220, 226);
+            doc.setFillColor(247, 248, 250);
             doc.roundedRect(badgeX, badgeY, badgeWidth, badgeHeight, 5, 5, 'F');
-            doc.setTextColor(...palette.text);
+            doc.setTextColor(...textColor);
             doc.text(status, cell.x + cell.width / 2, cell.y + cell.height / 2 + 2.5, { align: 'center' });
           }
         });
@@ -440,14 +448,8 @@ export default function Reportes() {
       const cardWidth = (W - 80 - cardGap * 3) / 4;
       resumen.forEach(([label, value], index) => {
         const x = 40 + index * (cardWidth + cardGap);
-        const palette = index === 0
-          ? { fill: [234, 247, 239], text: [39, 119, 83] }
-          : index === 1
-            ? { fill: [255, 240, 241], text: [169, 71, 84] }
-            : index === 2
-              ? { fill: [240, 243, 247], text: [111, 126, 148] }
-              : { fill: [237, 243, 255], text: [46, 82, 164] };
-        doc.setFillColor(...palette.fill);
+        doc.setFillColor(247, 248, 250);
+        doc.setDrawColor(224, 228, 233);
         doc.roundedRect(x, cardY, cardWidth, 42, 5, 5, 'F');
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8);
@@ -455,7 +457,7 @@ export default function Reportes() {
         doc.text(String(label), x + 10, cardY + 15);
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(13);
-        doc.setTextColor(...palette.text);
+        doc.setTextColor(55, 65, 81);
         doc.text(String(value), x + 10, cardY + 33);
       });
       const signatureY = cardY + 78;
@@ -503,37 +505,37 @@ export default function Reportes() {
         table{width:100%;border-collapse:collapse;table-layout:fixed;}
         th,td{border:1px solid #dfe6ef;padding:6px 7px;font-size:9px;text-align:left;overflow-wrap:anywhere;}
         thead{display:table-header-group;}
-        thead th{color:#374865;background:#edf2fa;font-weight:700;}
+        thead th{color:#374151;background:#f7f8fa;font-weight:700;}
         td.numeric,th.numeric{text-align:center;}
-        td.grade-failed{color:#a94754;background:#fff0f1;font-weight:700;}
-        td.grade-approved{color:#2e52a4;background:#edf3ff;font-weight:700;}
-        td.final-grade-approved{color:#277753;background:#eaf7ef;font-weight:700;}
-        td.final-grade-failed{color:#a94754;background:#fff0f1;font-weight:700;}
-        .status-badge{display:inline-block;min-width:72px;padding:3px 8px;border-radius:999px;text-align:center;font-weight:700;}
-        .status-approved{color:#277753;background:#eaf7ef;}
-        .status-failed{color:#a94754;background:#fff0f1;}
-        .status-pending{color:#6f7e94;background:#f0f3f7;}
+        td.grade-approved,td.final-grade-approved{color:#28704a;background:#fff;font-weight:600;}
+        td.grade-failed,td.final-grade-failed{color:#a34242;background:#fff;font-weight:600;}
+        td.grade-empty{color:#667085;background:#fff;}
+        .status-badge{display:inline-block;min-width:72px;padding:3px 8px;border:1px solid #d7dce2;border-radius:999px;text-align:center;font-weight:600;background:#f7f8fa;color:#4b5563;}
+        .status-approved{background:#f5f8f6;color:#28704a;}
+        .status-failed{background:#faf6f6;color:#a34242;}
+        .status-pending{background:#f7f8fa;color:#4b5563;}
         .criteria{margin:12px 0 0;color:#64748b;font-size:9px;}
         .report-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin:18px 0 12px;break-inside:avoid;}
-        .summary-card{padding:9px 11px;border-radius:6px;background:#f0f3f7;}
+        .summary-card{padding:9px 11px;border:1px solid #e0e4e9;border-radius:6px;background:#f7f8fa;color:#344054;}
         .summary-card strong{display:block;margin-top:3px;font-size:14px;}
-        .summary-approved{color:#277753;background:#eaf7ef;}
-        .summary-failed{color:#a94754;background:#fff0f1;}
-        .summary-pending{color:#6f7e94;background:#f0f3f7;}
-        .summary-average{color:#2e52a4;background:#edf3ff;}
+        .summary-approved,.summary-failed,.summary-pending,.summary-average{color:#344054;background:#f7f8fa;}
         .signature{width:210px;margin:45px 0 0 auto;text-align:center;break-inside:avoid;}
         .signature-line{padding-top:6px;border-top:1px solid #718096;}
         .report-footer{position:fixed;right:0;bottom:-13mm;left:0;display:flex;justify-content:space-between;border-top:1px solid #e8edf3;padding-top:5px;color:#94a3b8;font-size:8px;}
-        @media print{tr{break-inside:avoid;}.report-header{break-after:avoid;}}
+        @media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact;}tr{break-inside:avoid;}.report-header{break-after:avoid;}thead{display:table-header-group;}}
       `;
       const gruposHtml = gruposReporte.map((group) => {
         const rowsHtml = group.rows.map(({ row, values }) => `<tr>${values.map((value, index) => {
           const classes = [];
           if (index >= 3 && index <= 7) classes.push('numeric');
-          if (index >= 3 && index <= 7 && typeof value === 'number') {
-            classes.push(value < NOTA_MINIMA_APROBATORIA
-              ? (index === 7 ? 'final-grade-failed' : 'grade-failed')
-              : (index === 7 ? 'final-grade-approved' : 'grade-approved'));
+          if (index >= 3 && index <= 7) {
+            if (typeof value !== 'number') {
+              classes.push('grade-empty');
+            } else {
+              classes.push(value < NOTA_MINIMA_APROBATORIA
+                ? (index === 7 ? 'final-grade-failed' : 'grade-failed')
+                : (index === 7 ? 'final-grade-approved' : 'grade-approved'));
+            }
           }
           let content = escaparHtml(value);
           if (index === 8) {
@@ -682,7 +684,7 @@ export default function Reportes() {
           <button
             type="button"
             className="reportes-button reportes-button-primary"
-            onClick={cargarDatos}
+            onClick={() => runOperation('Cargando reporte…', cargarDatos)}
             disabled={!cursoId || loading}
           >
             <Filter size={16} aria-hidden="true" />
@@ -692,7 +694,7 @@ export default function Reportes() {
             <button
               type="button"
               className="reportes-button reportes-button-outline"
-              onClick={exportPDF}
+              onClick={() => runOperation('Generando reporte PDF…', exportPDF)}
               disabled={filasReporte.length === 0 || loading}
             >
               <span>Generar PDF</span>
@@ -770,9 +772,25 @@ export default function Reportes() {
                   <td className="report-sticky report-sticky-name">{row.nombreCompleto}</td>
                   <td className="report-sticky report-sticky-grade">{row.gradoSeccion}</td>
                   {row.bimestres.map((grade, index) => (
-                    <td key={`${row.dni}-b${index + 1}`}>{grade == null ? '—' : grade}</td>
+                    <td
+                      key={`${row.dni}-b${index + 1}`}
+                      className={grade == null
+                        ? 'report-grade-empty'
+                        : grade >= NOTA_MINIMA_APROBATORIA
+                          ? 'report-grade-approved'
+                          : 'report-grade-failed'}
+                    >
+                      {grade == null ? '—' : grade}
+                    </td>
                   ))}
-                  <td className="report-final-grade">{row.promedioFinal == null ? '—' : row.promedioFinal}</td>
+                  <td className={`report-final-grade ${row.promedioFinal == null
+                    ? 'report-grade-empty'
+                    : row.promedioFinal >= NOTA_MINIMA_APROBATORIA
+                      ? 'report-grade-approved'
+                      : 'report-grade-failed'}`}
+                  >
+                    {row.promedioFinal == null ? '—' : row.promedioFinal}
+                  </td>
                   <td>
                     <span className={`report-status report-status-${normalizarTexto(row.estado).replace(/\s+/g, '-')}`}>
                       {row.estado}

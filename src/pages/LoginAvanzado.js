@@ -3,8 +3,10 @@ import { api, saveAuthSession } from '../api';
 import '../assets/css/login.css';
 import logoDefault from '../assets/images/logo.png';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
+import { useOperation } from '../OperationContext';
 
 function LoginAvanzado({ onSuccess }) {
+  const runOperation = useOperation();
   const [usuario, setUsuario] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -113,7 +115,7 @@ function LoginAvanzado({ onSuccess }) {
 
   return (
     <div className="login-wrapper login-wrapper--institution">
-      <form className="login-card login-card--institution" onSubmit={handleSubmit} noValidate>
+      <form className="login-card login-card--institution" onSubmit={(event) => runOperation('Verificando credenciales…', () => handleSubmit(event))} noValidate>
         <header className="login-institution-heading">
           <img
             src={logoUrl}

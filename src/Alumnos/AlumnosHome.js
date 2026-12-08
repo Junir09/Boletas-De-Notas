@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import '../assets/css/alumnos/alumnoshome.css';
 import { BookOpen, Building2, FileText, LogOut } from 'lucide-react';
 import { api, clearAuthSession } from '../api';
@@ -6,6 +6,7 @@ import logoDefault from '../assets/images/logo.png';
 import Cursos from './Cursos';
 import Boletines from './Boletines';
 import { useUrlView } from '../useUrlView';
+import { useResourceInvalidation } from '../resourceInvalidation';
 
 const ALUMNO_VIEWS = ['cursos', 'boletas'];
 
@@ -24,6 +25,18 @@ function AlumnosHome() {
     logo: logoDefault
   });
 
+  const cargarInstitucion = useCallback(() => {
+    try {
+      const config = JSON.parse(localStorage.getItem('config') || '{}');
+      setInstitucion({
+        nombre: String(config.institutionName || 'Institución Educativa'),
+        logo: config.logoDataUrl || logoDefault
+      });
+    } catch (error) {
+      console.error('No se pudo cargar la identidad de la institución.', error);
+    }
+  }, []);
+
   const guardarCursoSel = (id) => {
     const cursoId = Number(id) || 0;
     setCursoSel(cursoId);
@@ -39,17 +52,9 @@ function AlumnosHome() {
   };
 
   useEffect(() => {
-    try {
-      const config = JSON.parse(localStorage.getItem('config') || '{}');
-      setInstitucion({
-        nombre: String(config.institutionName || 'Institución Educativa'),
-        logo: config.logoDataUrl || logoDefault
-      });
-    } catch (error) {
-      console.error('No se pudo cargar la identidad de la institución.', error);
-    }
+    cargarInstitucion();
     cargarInicio();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cargarInstitucion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cerrarSesion = () => {
     clearAuthSession();
@@ -80,7 +85,8 @@ function AlumnosHome() {
     }
   };
 
-  
+  useResourceInvalidation('institution', cargarInstitucion);
+  useResourceInvalidation(['students', 'assignments', 'courses'], cargarInicio);
 
   return (
     <div className="alumno-layout">

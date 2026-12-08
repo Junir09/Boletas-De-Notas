@@ -235,6 +235,10 @@
   box-shadow: 0 7px 16px rgba(56, 103, 232, 0.24);
 }
 
+.docente-layout .notas-form .notas-save-spinner {
+  animation: app-loading-spin 0.9s linear infinite;
+}
+
 .docente-layout .notas-form .notas-action-button:disabled {
   border-color: #e8ebf0;
   color: #a4adba;

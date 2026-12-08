@@ -120,3 +120,97 @@
   color: #a64b56;
   background: #fff5f5;
 }
+
+.graduados-modal-backdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.48);
+}
+
+.graduados-delete-modal {
+  width: min(100%, 430px);
+  padding: 24px;
+  border: 1px solid #e5eaf2;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 18px 54px rgba(15, 23, 42, 0.2);
+}
+
+.graduados-delete-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 12px;
+  color: #a64b56;
+  background: #fff0f1;
+}
+
+.graduados-delete-modal h2 {
+  margin: 14px 0 8px;
+  color: #17243b;
+  font-size: 1.15rem;
+}
+
+.graduados-delete-modal > p {
+  margin: 0;
+  color: #65738a;
+  font-size: 0.87rem;
+  line-height: 1.55;
+}
+
+.graduados-delete-error {
+  margin-top: 12px !important;
+  padding: 9px 10px;
+  border: 1px solid #f0d7da;
+  border-radius: 8px;
+  color: #a64b56 !important;
+  background: #fff5f5;
+}
+
+.graduados-delete-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 22px;
+}
+
+.graduados-delete-actions button {
+  min-height: 38px;
+  padding: 0 13px;
+  border: 1px solid #dfe6f2;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.graduados-delete-actions button:focus-visible {
+  outline: 3px solid rgba(66, 99, 174, 0.3);
+  outline-offset: 2px;
+}
+
+.graduados-delete-actions button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.graduados-cancel {
+  color: #40506a;
+  background: #fff;
+}
+
+.graduados-confirm-delete {
+  border-color: #a64b56 !important;
+  color: #fff;
+  background: #a64b56;
+}
+
+.graduados-confirm-delete:hover:not(:disabled) {
+  background: #923d47;
+}

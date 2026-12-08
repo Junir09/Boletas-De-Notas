@@ -117,7 +117,8 @@
 }
 
 .lista-estudiantes .btn-register-student,
-.lista-estudiantes .btn-bulk-delete {
+.lista-estudiantes .btn-bulk-delete,
+.lista-estudiantes .btn-export-enrollment-codes {
   display: inline-flex;
   min-height: 41px;
   align-items: center;
@@ -159,6 +160,18 @@
   border-color: #e8bec3;
   color: #913b46;
   background: #ffeded;
+}
+
+.lista-estudiantes .btn-export-enrollment-codes {
+  border-color: #d7e3f7;
+  color: #3659a7;
+  background: #f5f8ff;
+}
+
+.lista-estudiantes .btn-export-enrollment-codes:hover {
+  border-color: #b8cbed;
+  color: #2f4f96;
+  background: #eaf0ff;
 }
 
 .lista-estudiantes .table-wrap {

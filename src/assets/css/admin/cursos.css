@@ -606,6 +606,13 @@
   font-weight: 600;
 }
 
+.cursos .course-competency-section .competency-loading {
+  margin: -7px 0 0;
+  color: #718097;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
 @media (max-width: 900px) {
   .course-management-grid {
     grid-template-columns: minmax(0, 1fr);

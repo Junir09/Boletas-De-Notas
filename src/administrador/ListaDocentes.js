@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import '../assets/css/admin/lista-docentes.css';
 import { api } from '../api';
 import { Edit, Trash2, XCircle, MoreVertical, UserPlus, AlertTriangle, Check, Info, Search, KeyRound } from 'lucide-react';
+import { useOperation } from '../OperationContext';
 
 function ListaDocentes({ onRegister }) {
+  const runOperation = useOperation();
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -464,14 +466,14 @@ function ListaDocentes({ onRegister }) {
                   </td>
                   <td>
                     {Array.isArray(asignadosByDni[d.dni]) ? (
-                      <div className="inline-actions">
+                      <div className="inline-actions teacher-assigned-courses">
                         {asignadosByDni[d.dni].length > 0 ? (
                           asignadosByDni[d.dni].map(c => (
                             <span key={c.id}>
                               {formatearNombreCurso(c.nombre)}
                               <button
                                 type="button"
-                                onClick={() => quitarAsignacionX(d.dni, c.id)}
+                                onClick={() => runOperation('Quitando curso del docente…', () => quitarAsignacionX(d.dni, c.id))}
                                 title={`Quitar ${formatearNombreCurso(c.nombre)} de ${d.nombre}`}
                                 aria-label={`Quitar ${formatearNombreCurso(c.nombre)} de ${d.nombre}`}
                               >
@@ -482,9 +484,6 @@ function ListaDocentes({ onRegister }) {
                         ) : (
                           <span className="empty-courses">Sin cursos asignados</span>
                         )}
-                        <button type="button" onClick={() => cerrarAsignados(d.dni)} title="Cerrar gestión de cursos">
-                          Cerrar
-                        </button>
                       </div>
                     ) : (
                       <div className="inline-actions">
@@ -496,7 +495,7 @@ function ListaDocentes({ onRegister }) {
                         {(d.cursos && d.cursos.trim()) && (
                           <button
                             type="button"
-                            onClick={() => cargarAsignados(d.dni)}
+                            onClick={() => runOperation('Cargando cursos asignados…', () => cargarAsignados(d.dni))}
                             disabled={!!loadingByDni[d.dni]}
                             title={loadingByDni[d.dni] ? 'Cargando cursos asignados' : `Gestionar cursos de ${d.nombre}`}
                             aria-label={loadingByDni[d.dni] ? 'Cargando cursos asignados' : `Gestionar cursos de ${d.nombre}`}
@@ -510,7 +509,7 @@ function ListaDocentes({ onRegister }) {
                   <td>
                     {editingDni === d.dni ? (
                       <div className="edit-actions">
-                        <button type="button" onClick={guardarDocente} className="btn-save" title="Guardar cambios del docente">Guardar</button>
+                        <button type="button" onClick={() => runOperation('Guardando docente…', guardarDocente)} className="btn-save" title="Guardar cambios del docente">Guardar</button>
                         <button type="button" onClick={cancelarEdicion} className="btn-cancel" title="Descartar cambios">Cancelar</button>
                       </div>
                     ) : (
@@ -540,11 +539,27 @@ function ListaDocentes({ onRegister }) {
                           <button
                             type="button"
                             title={`Gestionar cursos asignados de ${d.nombre}`}
-                            onClick={() => { abrirModalAsignar(d.dni); cerrarMenu(); }}
+                            onClick={() => {
+                              cerrarMenu();
+                              runOperation('Cargando cursos disponibles…', () => abrirModalAsignar(d.dni));
+                            }}
                           >
                                 <UserPlus size={16} />
                             <span>Gestionar cursos</span>
                           </button>
+                          {Array.isArray(asignadosByDni[d.dni]) && (
+                            <button
+                              type="button"
+                              title="Cerrar gestión de cursos"
+                              onClick={() => {
+                                cerrarMenu();
+                                cerrarAsignados(d.dni);
+                              }}
+                            >
+                              <XCircle size={16} />
+                              <span>Cerrar gestión de cursos</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             title={`Cambiar contraseña de ${d.nombre}`}
@@ -589,12 +604,11 @@ function ListaDocentes({ onRegister }) {
             <h4>Asignar curso</h4>
             {modal.error && <p className="status-error">{modal.error}</p>}
             {modal.cursos.length > 0 ? (
-              <div>
+              <div className="modal-course-list">
                 {modal.cursos.map(c => (
                   <div 
                     key={c.id} 
-                    className="inline-actions"
-                    style={{ cursor: 'pointer' }}
+                    className="course-assignment-row"
                     onClick={() => {
                       const isSelected = modal.selectedIds.includes(c.id);
                       setModal(m => {
@@ -617,14 +631,15 @@ function ListaDocentes({ onRegister }) {
                         });
                       }}
                     />
-                    <span style={{ flex: 1 }}>{formatearNombreCurso(c.nombre)}</span>
+                    <span className="course-assignment-name">{formatearNombreCurso(c.nombre)}</span>
                     <button 
                       type="button" 
+                      className="course-assignment-button"
                       disabled={assignmentSaving}
                       title={`Asignar ${formatearNombreCurso(c.nombre)} a ${modal.dni}`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        asignarUno(c.id);
+                        runOperation('Asignando curso al docente…', () => asignarUno(c.id));
                       }}
                     >
                       {assignmentSaving ? 'Asignando…' : 'Asignar'}
@@ -637,7 +652,7 @@ function ListaDocentes({ onRegister }) {
             )}
             <div className="modal-actions">
               <button type="button" onClick={cerrarModal} disabled={assignmentSaving}>Cerrar</button>
-              <button type="button" onClick={confirmarAsignacionMultiple} disabled={assignmentSaving || !modal.selectedIds || modal.selectedIds.length === 0}>
+              <button type="button" onClick={() => runOperation('Asignando cursos al docente…', confirmarAsignacionMultiple)} disabled={assignmentSaving || !modal.selectedIds || modal.selectedIds.length === 0}>
                 {assignmentSaving ? 'Asignando…' : 'Asignar seleccionados'}
               </button>
             </div>
@@ -651,7 +666,7 @@ function ListaDocentes({ onRegister }) {
             className="modal-card credential-modal"
             onSubmit={(event) => {
               event.preventDefault();
-              guardarNuevaPassword();
+              runOperation('Actualizando contraseña…', guardarNuevaPassword);
             }}
           >
             <div className="modal-icon info"><KeyRound size={28} aria-hidden="true" /></div>
@@ -714,7 +729,7 @@ function ListaDocentes({ onRegister }) {
               {confirmModal.type === 'confirm' ? (
                 <>
                   <button className="btn-secondary" onClick={() => setConfirmModal(prev => ({ ...prev, open: false }))} disabled={confirmActionLoading}>Cancelar</button>
-                  <button className="btn-danger" onClick={confirmModal.onConfirm} disabled={confirmActionLoading}>
+                  <button className="btn-danger" onClick={() => runOperation('Eliminando docente…', confirmModal.onConfirm)} disabled={confirmActionLoading}>
                     {confirmActionLoading ? 'Eliminando…' : 'Confirmar'}
                   </button>
                 </>

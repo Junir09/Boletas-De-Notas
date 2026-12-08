@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Building2, Home, UserPlus, GraduationCap, Users, BookOpen, Settings, LogOut, CalendarDays, Award } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Building2, Home, UserPlus, GraduationCap, Users, BookOpen, Settings, LogOut, CalendarDays, Award, FileText } from 'lucide-react';
 
 import RegistrarEstudiantes from './RegistrarEstudiantes';
 import RegistrarDocentes from './RegistrarDocentes';
@@ -9,11 +9,13 @@ import ConfiguracionSistema from './ConfiguracionSistema';
 import Cursos from './Cursos';
 import AsignarGrados from './AsignarGrados';
 import Graduados from './Graduados';
+import DisenoBoleta from './DisenoBoleta';
 import { api, clearAuthSession } from '../api';
 import logoDefault from '../assets/images/logo.png';
 import '../assets/css/admin/sidebar.css';
 import '../assets/css/admin/inicio.css';
 import { useUrlView } from '../useUrlView';
+import { useResourceInvalidation } from '../resourceInvalidation';
 
 const ADMIN_VIEWS = [
   'inicio',
@@ -24,6 +26,7 @@ const ADMIN_VIEWS = [
   'asignar_grados',
   'cursos',
   'config',
+  'diseno_boleta',
   'graduados'
 ];
 
@@ -83,6 +86,7 @@ function AdminHome() {
     anio: null
   });
   const [errorMetricas, setErrorMetricas] = useState('');
+  const metricasRequestId = useRef(0);
 
   useEffect(() => {
     try {
@@ -96,30 +100,44 @@ function AdminHome() {
     }
   }, []);
 
-  useEffect(() => {
-    if (vista !== 'inicio') return undefined;
-    let active = true;
+  useResourceInvalidation('institution', () => {
+    try {
+      const config = JSON.parse(localStorage.getItem('config') || '{}');
+      setInstitucion({
+        nombre: normalizarNombreInstitucion(config.institutionName || 'Instituto de Educación'),
+        logo: config.logoDataUrl || logoDefault
+      });
+    } catch (error) {
+      console.error('No se pudo actualizar la identidad de la institución.', error);
+    }
+  });
 
-    const cargarMetricas = async () => {
-      setErrorMetricas('');
-      try {
-        const response = await fetch(api('/api/admin/resumen'));
-        const result = await response.json();
-        if (!response.ok || !result.ok) {
-          throw new Error(result.error || 'No se pudieron cargar las métricas');
-        }
-        if (!active) return;
-        setMetricas(result.data);
-      } catch (error) {
-        if (!active) return;
-        setMetricas({ estudiantes: null, docentes: null, cursos: null, anio: null });
-        setErrorMetricas(error.message);
+  const cargarMetricas = useCallback(async () => {
+    const requestId = metricasRequestId.current + 1;
+    metricasRequestId.current = requestId;
+    setErrorMetricas('');
+    try {
+      const response = await fetch(api('/api/admin/resumen'));
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        throw new Error(result.error || 'No se pudieron cargar las métricas');
       }
-    };
+      if (requestId === metricasRequestId.current) setMetricas(result.data);
+    } catch (error) {
+      if (requestId !== metricasRequestId.current) return;
+      setMetricas({ estudiantes: null, docentes: null, cursos: null, anio: null });
+      setErrorMetricas(error.message);
+    }
+  }, []);
 
-    cargarMetricas();
-    return () => { active = false; };
-  }, [vista]);
+  useEffect(() => {
+    if (vista === 'inicio') cargarMetricas();
+  }, [vista, cargarMetricas]);
+
+  useResourceInvalidation('admin-summary', () => {
+    if (vista === 'inicio') return cargarMetricas();
+    return undefined;
+  });
 
   const cerrarSesion = () => {
     clearAuthSession();
@@ -174,6 +192,10 @@ function AdminHome() {
           <button className={vista === 'config' ? 'active' : ''} aria-current={vista === 'config' ? 'page' : undefined} onClick={() => ir('config')}>
             <Settings size={18} aria-hidden="true" />
             <span>Configuración</span>
+          </button>
+          <button className={vista === 'diseno_boleta' ? 'active' : ''} aria-current={vista === 'diseno_boleta' ? 'page' : undefined} onClick={() => ir('diseno_boleta')}>
+            <FileText size={18} aria-hidden="true" />
+            <span>Diseño de boleta</span>
           </button>
           <button className={vista === 'graduados' ? 'active' : ''} aria-current={vista === 'graduados' ? 'page' : undefined} onClick={() => ir('graduados')}>
             <Award size={18} aria-hidden="true" />
@@ -251,6 +273,7 @@ function AdminHome() {
           <ListaDocentes onRegister={() => ir('registrar_docentes')} />
         )}
         {vista === 'config' && <ConfiguracionSistema />}
+        {vista === 'diseno_boleta' && <DisenoBoleta />}
         {vista === 'cursos' && <Cursos />}
         {vista === 'asignar_grados' && <AsignarGrados />}
         {vista === 'graduados' && <Graduados />}

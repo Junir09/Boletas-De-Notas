@@ -2,7 +2,8 @@ import React, { useEffect, useState, useRef, useCallback } from 'react';
 import '../assets/css/docente/boletas.css';
 import { api, getAuthDni } from '../api';
 import { agruparActividadesPorCompetencia, promedioAnual, promedioDeActividades, redondearNota } from './promedios';
-import { Calculator, Plus, Save, Trash2 } from 'lucide-react';
+import { Calculator, LoaderCircle, Plus, Save, Trash2 } from 'lucide-react';
+import { useOperation } from '../OperationContext';
 
 const nombresBimestres = ['Primer', 'Segundo', 'Tercer', 'Cuarto'];
 
@@ -16,11 +17,13 @@ const formatearEtiqueta = (value) => {
 };
 
 export default function Boletas({ seleccion }) {
+  const runOperation = useOperation();
   const [alumnos, setAlumnos] = useState([]);
   const [actividades, setActividades] = useState([]);
   const [notas, setNotas] = useState({});
   const [notasEditadas, setNotasEditadas] = useState({});
   const [loading, setLoading] = useState(false);
+  const [savingNotes, setSavingNotes] = useState(false);
   const [modalActionLoading, setModalActionLoading] = useState(false);
   const [actividadSel, setActividadSel] = useState(null);
   const [bimestreSel, setBimestreSel] = useState(1);
@@ -517,10 +520,12 @@ export default function Boletas({ seleccion }) {
   };
 
   const guardarNotas = async () => {
+    if (savingNotes) return;
     if (bimestreBloqueado) {
       setAlertInfo({ open: true, title: 'Bimestre bloqueado', msg: 'El bimestre está desactivado o cerrado; no se pueden guardar notas.' });
       return;
     }
+    setSavingNotes(true);
     try {
       const editableActivities = actividades.filter((activity) => (
         activity.tipo === 'actividad' && Number(activity.bimestre) === bimestreSel && activity.competencia_id != null
@@ -547,6 +552,8 @@ export default function Boletas({ seleccion }) {
       setAlertInfo({ open: true, title: 'Éxito', msg: 'Notas guardadas correctamente' });
     } catch (error) {
       setAlertInfo({ open: true, title: 'Error al guardar', msg: error.message || 'No se pudieron guardar las notas' });
+    } finally {
+      setSavingNotes(false);
     }
   };
 
@@ -797,7 +804,7 @@ export default function Boletas({ seleccion }) {
               <button
                 type="button"
                 className="notas-action-button notas-action-secondary"
-                onClick={asignarCompetenciaActividad}
+                onClick={() => runOperation('Asignando competencia…', asignarCompetenciaActividad)}
                 disabled={loading || bimestreBloqueado || !competenciaSel}
               >
                 Asignar competencia
@@ -826,11 +833,14 @@ export default function Boletas({ seleccion }) {
             <button
               type="button"
               className="notas-action-button notas-action-primary"
-              onClick={guardarNotas}
-              disabled={loading || bimestreBloqueado}
+              onClick={() => runOperation('Guardando notas…', guardarNotas)}
+              disabled={loading || savingNotes || bimestreBloqueado}
+              aria-busy={savingNotes}
             >
-              <Save size={16} aria-hidden="true" />
-              <span>Guardar notas</span>
+              {savingNotes
+                ? <LoaderCircle size={16} className="notas-save-spinner" aria-hidden="true" />
+                : <Save size={16} aria-hidden="true" />}
+              <span>{savingNotes ? 'Guardando...' : 'Guardar notas'}</span>
             </button>
           </div>
         </div>
@@ -929,7 +939,7 @@ export default function Boletas({ seleccion }) {
                 Se promedian únicamente las notas registradas en las actividades asignadas a cada competencia.
               </p>
               <div style={{ marginTop: 16, display: 'flex', gap: 12 }}>
-                <button className="btn-primary" onClick={calcularPromedio} disabled={loading || modalActionLoading || bimestreBloqueado}>
+                <button className="btn-primary" onClick={() => runOperation('Calculando promedios…', calcularPromedio)} disabled={loading || modalActionLoading || bimestreBloqueado}>
                   {modalActionLoading ? 'Guardando…' : 'Calcular y guardar'}
                 </button>
                 <button className="btn-secondary" onClick={() => setPromOpen(false)} disabled={modalActionLoading}>Cancelar</button>
@@ -949,7 +959,7 @@ export default function Boletas({ seleccion }) {
             <div className="modal-body">
               <p>¿Eliminar la actividad seleccionada y sus notas?</p>
               <div style={{ marginTop: 16, display: 'flex', gap: 12 }}>
-                <button className="btn-danger" onClick={confirmarEliminarActividad} disabled={modalActionLoading}>
+                <button className="btn-danger" onClick={() => runOperation('Eliminando actividad…', confirmarEliminarActividad)} disabled={modalActionLoading}>
                   {modalActionLoading ? 'Eliminando…' : 'Eliminar'}
                 </button>
                 <button className="btn-secondary" onClick={() => setDelOpen(false)} disabled={modalActionLoading}>Cancelar</button>
@@ -996,7 +1006,7 @@ export default function Boletas({ seleccion }) {
                 placeholder="Ej. Práctica 1"
               />
               <div style={{ marginTop: 16, display: 'flex', gap: 12 }}>
-                <button className="btn-primary" onClick={confirmarAgregarActividad} disabled={modalActionLoading || !addActName.trim()}>
+                <button className="btn-primary" onClick={() => runOperation('Agregando actividad…', confirmarAgregarActividad)} disabled={modalActionLoading || !addActName.trim()}>
                   {modalActionLoading ? 'Creando…' : 'Crear'}
                 </button>
                 <button className="btn-secondary" onClick={() => setAddActOpen(false)} disabled={modalActionLoading}>Cancelar</button>

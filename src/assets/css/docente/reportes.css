@@ -303,7 +303,7 @@
 .reportes-table td {
   box-sizing: border-box;
   padding: 11px 12px;
-  border-bottom: 1px solid #edf0f5;
+  border-bottom: 1px solid #e6e9ee;
   color: #52617a;
   font-size: 0.74rem;
   text-align: left;
@@ -314,8 +314,8 @@
   position: sticky;
   top: 0;
   z-index: 4;
-  color: #53627a;
-  background: #f5f7fb;
+  color: #465365;
+  background: #f7f8fa;
   font-size: 0.67rem;
   font-weight: 700;
   letter-spacing: 0.015em;
@@ -323,17 +323,17 @@
 
 .reportes-table thead tr:first-child th {
   height: 38px;
-  border-bottom: 0;
+  border-bottom: 1px solid #e2e5e9;
 }
 
 .reportes-table thead tr:nth-child(2) th {
   top: 38px;
   height: 34px;
-  border-bottom: 1px solid #e3e9f2;
+  border-bottom: 1px solid #e2e5e9;
 }
 
 .reportes-table .report-bimesters-heading {
-  color: #4164bd;
+  color: #465365;
   text-align: center;
 }
 
@@ -344,12 +344,12 @@
   overflow-wrap: anywhere;
   white-space: normal;
   background: #fff;
-  border-right: 1px solid #edf0f5;
+  border-right: 1px solid #e6e9ee;
 }
 
 .reportes-table thead .report-sticky {
   z-index: 6;
-  background: #f5f7fb;
+  background: #f7f8fa;
 }
 
 .reportes-table .report-sticky-dni {
@@ -364,6 +364,7 @@
   width: 220px;
   min-width: 220px;
   max-width: 220px;
+  text-transform: capitalize;
 }
 
 .reportes-table .report-sticky-grade {
@@ -389,8 +390,8 @@
 }
 
 .reportes-table thead tr:first-child th:nth-child(5) {
-  color: #3559a3;
-  background: #eaf0ff;
+  color: #465365;
+  background: #f7f8fa;
 }
 
 .reportes-table thead tr:first-child th:nth-child(6),
@@ -412,21 +413,35 @@
 }
 
 .reportes-table tbody tr:hover td {
-  background: #f8faff;
+  background: #f8f9fa;
 }
 
 .reportes-table tbody tr:hover .report-sticky {
-  background: #f8faff;
+  background: #f8f9fa;
 }
 
 .reportes-table tbody tr:hover td.report-final-grade {
-  background: #e9efff;
+  background: #f8f9fa;
 }
 
 .reportes-table .report-final-grade {
-  color: #2e52a4;
-  background: #f1f5ff;
+  color: #344054;
+  background: #fff;
   font-weight: 700;
+}
+
+.reportes-table .report-grade-approved {
+  color: #28704a;
+  font-weight: 600;
+}
+
+.reportes-table .report-grade-failed {
+  color: #a34242;
+  font-weight: 600;
+}
+
+.reportes-table .report-grade-empty {
+  color: #667085;
 }
 
 .report-status {
@@ -440,25 +455,106 @@
 }
 
 .report-status-aprobado {
-  color: #267753;
-  background: #eaf7ef;
+  border: 1px solid #d6e4dc;
+  color: #28704a;
+  background: #f5f8f6;
 }
 
 .report-status-desaprobado {
-  color: #a94754;
-  background: #fff0f1;
+  border: 1px solid #ead9d9;
+  color: #a34242;
+  background: #faf6f6;
 }
 
 .report-status-pendiente,
 .report-status-sin-umbral {
-  color: #76849a;
-  background: #f0f3f7;
+  border: 1px solid #e0e4e9;
+  color: #667085;
+  background: #f7f8fa;
 }
 
 .reportes-table .reportes-empty-cell {
   height: 112px;
   color: #8290a4;
   text-align: center;
+}
+
+@media print {
+  .reportes-table-card {
+    overflow: visible;
+    border-color: #d7dce2;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .reportes-table-scroll {
+    overflow: visible;
+  }
+
+  .reportes-table {
+    min-width: 0;
+    border-collapse: collapse;
+  }
+
+  .reportes-table th,
+  .reportes-table td {
+    border: 1px solid #d7dce2;
+    color: #344054;
+    background: #fff;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .reportes-table thead th,
+  .reportes-table thead .report-sticky,
+  .reportes-table thead tr:first-child th:nth-child(5) {
+    position: static;
+    color: #344054;
+    background: #f5f6f7;
+  }
+
+  .reportes-table .report-sticky {
+    position: static;
+    border-right: 1px solid #d7dce2;
+  }
+
+  .reportes-table .report-final-grade,
+  .reportes-table tbody tr:hover td,
+  .reportes-table tbody tr:hover .report-sticky,
+  .reportes-table tbody tr:hover td.report-final-grade {
+    background: #fff;
+  }
+
+  .reportes-table td.report-grade-approved {
+    color: #28704a;
+  }
+
+  .reportes-table td.report-grade-failed {
+    color: #a34242;
+  }
+
+  .reportes-table td.report-grade-empty {
+    color: #667085;
+  }
+
+  .report-status-pendiente,
+  .report-status-sin-umbral {
+    border-color: #d7dce2;
+    color: #4b5563;
+    background: #f7f8fa;
+  }
+
+  .report-status-aprobado {
+    border-color: #d6e4dc;
+    color: #28704a;
+    background: #f5f8f6;
+  }
+
+  .report-status-desaprobado {
+    border-color: #ead9d9;
+    color: #a34242;
+    background: #faf6f6;
+  }
 }
 
 @media (max-width: 1100px) {

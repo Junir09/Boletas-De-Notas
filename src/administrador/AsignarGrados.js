@@ -3,8 +3,11 @@ import '../assets/css/admin/asignargrados.css';
 import { api } from '../api';
 import { XCircle, ChevronDown, ChevronUp, Search } from 'lucide-react';
 import { ordenarEstudiantesPorGradoSeccion } from './estudiantesOrden';
+import { useOperation } from '../OperationContext';
+import { parseStudentGrade } from '../gradeValidation';
 
 function AsignarGrados() {
+  const runOperation = useOperation();
   const [estudiantes, setEstudiantes] = useState([]);
   const [seleccionados, setSeleccionados] = useState(new Set());
   const [grado, setGrado] = useState(0);
@@ -179,7 +182,7 @@ function AsignarGrados() {
     const g = Number(grado);
     const sec = seccion ? String(seccion).trim() : null;
     const dnis = Array.from(seleccionados);
-    if (!g || g < 1) { setStatus('Selecciona un grado válido'); return; }
+    if (!Number.isInteger(g) || g < 1 || g > 5) { setStatus('Selecciona un grado entre 1.° y 5.°'); return; }
     if (dnis.length === 0) { setStatus('Selecciona al menos un estudiante'); return; }
     try {
       setStatus('Asignando...');
@@ -208,6 +211,7 @@ function AsignarGrados() {
     : estudiantesFiltrados.filter(e => coincideConBusqueda(e, tokensBusqueda)).slice(0, 8);
 
   const gradosOrdenados = [...grados].sort((a, b) => parseNumero(a.nombre) - parseNumero(b.nombre));
+  const gradosAsignables = gradosOrdenados.filter((item) => parseStudentGrade(item.nombre) !== null);
 
   const porGrado = {};
 
@@ -280,7 +284,7 @@ function AsignarGrados() {
         <label>Grado</label>
         <select value={grado || ''} onChange={e => setGrado(Number(e.target.value) || 0)}>
           <option value="">Selecciona grado</option>
-          {gradosOrdenados.map(g => (
+          {gradosAsignables.map(g => (
             <option key={g.id} value={parseNumero(g.nombre)}>{formatearGrado(g.nombre)}</option>
           ))}
         </select>
@@ -293,7 +297,7 @@ function AsignarGrados() {
           ))}
         </select>
         
-        <button type="button" onClick={asignar}>Asignar a seleccionados</button>
+        <button type="button" onClick={() => runOperation('Asignando estudiantes…', asignar)}>Asignar a seleccionados</button>
         {status && <span role="status">{status}</span>}
       </div>
 

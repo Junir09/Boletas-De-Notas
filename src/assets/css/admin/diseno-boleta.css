@@ -1,0 +1,983 @@
+.boleta-design-page {
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  color: #263650;
+}
+
+.boleta-design-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.boleta-design-heading-icon {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 13px;
+  color: #315d9a;
+  background: #eaf1fb;
+}
+
+.boleta-design-heading h1 {
+  margin: 0;
+  color: #17243b;
+  font-size: 1.55rem;
+}
+
+.boleta-design-heading p,
+.boleta-design-card-heading p {
+  margin: 6px 0 0;
+  color: #718097;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.boleta-design-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+
+.boleta-design-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.boleta-design-card,
+.boleta-design-preview {
+  padding: 20px;
+  border: 1px solid #e5eaf2;
+  border-radius: 13px;
+  background: #fff;
+  box-shadow: 0 3px 12px rgba(29, 48, 79, 0.035);
+}
+
+.boleta-design-card-heading {
+  margin-bottom: 18px;
+}
+
+.boleta-design-card h2,
+.boleta-design-preview h2 {
+  margin: 0;
+  color: #17243b;
+  font-size: 1rem;
+}
+
+.boleta-design-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+  color: #40506a;
+  font-size: 0.83rem;
+  font-weight: 600;
+}
+
+.boleta-design-field input[type="text"] {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 42px;
+  padding: 9px 11px;
+  border: 1px solid #dce3ed;
+  border-radius: 8px;
+  color: #263650;
+  background: #fff;
+  font: inherit;
+}
+
+.boleta-design-field input[type="text"]:focus-visible {
+  outline: 3px solid rgba(66, 99, 174, 0.2);
+  border-color: #4263ae;
+}
+
+.boleta-design-file-field {
+  margin-top: 16px;
+}
+
+.boleta-design-file-field .boleta-design-field {
+  margin-top: 0;
+}
+
+.boleta-design-file-input {
+  display: none;
+}
+
+.boleta-design-file-select {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: #fff;
+  background: #3867e8;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.77rem;
+  font-weight: 600;
+  line-height: 1;
+  transition: background 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.boleta-design-file-select:hover {
+  background: #2e59d0;
+  box-shadow: 0 5px 13px rgba(56, 103, 232, 0.18);
+}
+
+.boleta-design-file-select:active {
+  transform: translateY(1px);
+}
+
+.boleta-design-file-select:focus-visible {
+  outline: 3px solid rgba(56, 103, 232, 0.25);
+  outline-offset: 2px;
+}
+
+.boleta-design-signature-controls,
+.boleta-design-watermark-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.boleta-design-signature-controls img,
+.boleta-design-watermark-controls img {
+  display: block;
+  flex: 0 1 auto;
+  max-width: 180px;
+  max-height: 54px;
+  padding: 5px;
+  border: 1px solid #e5eaf2;
+  border-radius: 7px;
+  background: #fff;
+  object-fit: contain;
+}
+
+.boleta-design-signature-controls button,
+.boleta-design-watermark-controls button {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  padding: 6px 11px;
+  border: 1px solid #dce3ed;
+  border-radius: 7px;
+  color: #52627a;
+  background: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.78rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.boleta-design-signature-help {
+  margin: 8px 0 0;
+  color: #718097;
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
+.boleta-design-color-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.boleta-design-color-control input {
+  width: 48px;
+  height: 38px;
+  padding: 3px;
+  border: 1px solid #dce3ed;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.boleta-design-color-control code {
+  color: #64748b;
+  font-size: 0.78rem;
+}
+
+.boleta-design-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+.boleta-design-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  color: #40506a;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.boleta-design-option input {
+  margin: 2px 0 0;
+  accent-color: #315d9a;
+}
+
+.boleta-design-save {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  padding: 0 16px;
+  border: 1px solid #315d9a;
+  border-radius: 8px;
+  color: #fff;
+  background: #315d9a;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.boleta-design-save:hover {
+  background: #264b7c;
+}
+
+.boleta-design-save:focus-visible {
+  outline: 3px solid rgba(66, 99, 174, 0.3);
+  outline-offset: 2px;
+}
+
+.boleta-design-status,
+.boleta-design-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+}
+
+.boleta-design-status {
+  border: 1px solid #bfe3cf;
+  color: #147047;
+  background: #effaf4;
+}
+
+.boleta-design-error {
+  border: 1px solid #f0d7da;
+  color: #a64b56;
+  background: #fff5f5;
+}
+
+.boleta-design-preview {
+  position: static;
+  min-width: 0;
+}
+
+.boleta-design-preview-heading p {
+  margin: 5px 0 0;
+  color: #718097;
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.boleta-design-paper-scroll {
+  margin-top: 13px;
+  overflow-x: auto;
+  padding: 3px 2px 8px;
+}
+
+.boleta-design-paper {
+  position: relative;
+  display: flex;
+  width: 100%;
+  max-width: 840px;
+  min-width: 500px;
+  aspect-ratio: 1.414 / 1;
+  min-height: 350px;
+  box-sizing: border-box;
+  flex-direction: column;
+  gap: clamp(7px, 1.2vw, 12px);
+  overflow: hidden;
+  margin: 0 auto;
+  padding: 5% 6%;
+  border: 1px solid #cbd2d9;
+  color: #263746;
+  background: #fff;
+  box-shadow: 0 5px 16px rgba(26, 40, 60, 0.08);
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+.boleta-design-paper-frame {
+  position: absolute;
+  z-index: 3;
+  inset: 3%;
+  border: 1px solid var(--boleta-accent);
+  pointer-events: none;
+}
+
+.boleta-design-watermark {
+  position: absolute;
+  z-index: 0;
+  top: 50%;
+  left: 50%;
+  max-width: 80%;
+  color: #f5f7f8;
+  font: 700 clamp(0.8rem, 2.8vw, 2rem) Arial, sans-serif;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+  text-align: center;
+  text-transform: uppercase;
+  transform: translate(-50%, -50%) rotate(-18deg);
+  pointer-events: none;
+}
+
+.boleta-design-watermark-image {
+  position: absolute;
+  z-index: 0;
+  top: 50%;
+  left: 50%;
+  width: 70%;
+  height: 55%;
+  object-fit: contain;
+  opacity: 0.07;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.boleta-design-paper-header {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 0.8fr);
+  align-items: start;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--boleta-accent);
+}
+
+.boleta-design-paper-brand {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  line-height: 1.25;
+}
+
+.boleta-design-paper-brand img,
+.boleta-design-paper-logo {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+
+.boleta-design-paper-logo {
+  display: grid;
+  place-items: center;
+  border: 1px solid #d6dbe0;
+  border-radius: 50%;
+  color: var(--boleta-accent);
+  font: 700 0.5rem Arial, sans-serif;
+}
+
+.boleta-design-paper-brand strong {
+  min-width: 0;
+  color: var(--boleta-accent);
+  font: 700 0.52rem/1.3 Arial, sans-serif;
+  overflow-wrap: anywhere;
+  text-transform: uppercase;
+}
+
+.boleta-design-paper-title {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  color: var(--boleta-accent);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.boleta-design-paper-title strong {
+  font: 700 0.65rem/1.25 Arial, sans-serif;
+}
+
+.boleta-design-paper-title span {
+  font: 700 0.43rem/1.3 Arial, sans-serif;
+}
+
+.boleta-design-paper-title small {
+  font: 0.42rem/1.3 Arial, sans-serif;
+}
+
+.boleta-design-paper-internal {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  color: var(--boleta-accent);
+  font-family: Arial, sans-serif;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.boleta-design-paper-internal strong {
+  font-size: 0.42rem;
+}
+
+.boleta-design-paper-internal span {
+  font-size: 0.52rem;
+}
+
+.boleta-design-paper-intro {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  margin: 0;
+  color: #2d3741;
+  font: 0.5rem/1.45 Arial, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.boleta-design-paper-table {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  flex: 0 0 auto;
+  table-layout: fixed;
+  border-collapse: collapse;
+  color: #23282d;
+  font: 0.4rem/1.35 Arial, sans-serif;
+  text-align: center;
+}
+
+.boleta-design-paper-table th,
+.boleta-design-paper-table td {
+  min-width: 0;
+  padding: 4px 3px;
+  border: 1px solid #b9bfc4;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+
+.boleta-design-paper-table thead th {
+  color: var(--boleta-accent);
+  background: color-mix(in srgb, var(--boleta-accent) 10%, white);
+  font-size: 0.42rem;
+  font-weight: 700;
+}
+
+.boleta-design-paper-table th:first-child {
+  width: 10%;
+}
+
+.boleta-design-paper-table th:nth-child(2) {
+  width: 17%;
+}
+
+.boleta-design-paper-table th:nth-child(3) {
+  width: 33%;
+}
+
+.boleta-design-paper-table tbody th {
+  background: color-mix(in srgb, var(--boleta-accent) 8%, white);
+  font-weight: 700;
+}
+
+.boleta-design-paper-table tbody tr:first-child th,
+.boleta-design-paper-table .boleta-design-paper-status th,
+.boleta-design-paper-table .boleta-design-paper-status td {
+  color: var(--boleta-accent);
+  background: color-mix(in srgb, var(--boleta-accent) 10%, white);
+  font-weight: 700;
+}
+
+.boleta-design-paper-footer {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(54px, 0.75fr) minmax(0, 1fr) minmax(58px, 0.9fr);
+  align-items: center;
+  gap: 8px;
+  flex: 1 0 auto;
+  min-height: 58px;
+  color: #5a6065;
+  font: 0.39rem/1.35 Arial, sans-serif;
+}
+
+.boleta-design-paper-notes {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.boleta-design-paper-codes {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 22px 22px;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.25;
+}
+
+.boleta-design-paper-qr {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 1px solid #7d858b;
+  color: #606970;
+  font-size: 0.4rem;
+  font-weight: 700;
+  background: repeating-conic-gradient(#4b5359 0 25%, #fff 0 50%) 0 / 5px 5px;
+}
+
+.boleta-design-paper-codes small {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.boleta-design-paper-date {
+  min-width: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.boleta-design-paper-signature {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
+.boleta-design-paper-signature-image {
+  position: absolute;
+  top: -10px;
+  right: 2px;
+  width: 110px;
+  height: 24px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.boleta-design-paper-signature strong {
+  width: 100%;
+  padding-top: 4px;
+  border-top: 1px solid #7d848a;
+  font-size: 0.42rem;
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.boleta-design-paper-signature small {
+  font-size: 0.38rem;
+  line-height: 1.25;
+}
+
+@media (max-width: 560px) {
+  .boleta-design-paper-scroll {
+    margin-right: -16px;
+    margin-left: -16px;
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+}
+
+@media (max-width: 900px) {
+  .boleta-design-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .boleta-design-preview {
+    position: static;
+  }
+}
+
+@media (max-width: 560px) {
+  .boleta-design-card,
+  .boleta-design-preview {
+    padding: 16px;
+  }
+
+  .boleta-design-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.boleta-design-paper {
+  display: block;
+  width: 842px;
+  max-width: none;
+  min-width: 842px;
+  height: 595px;
+  min-height: 595px;
+  aspect-ratio: auto;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: #fff;
+  box-shadow: 0 5px 16px rgba(26, 40, 60, 0.08);
+  color: #23282d;
+  font: 6.5px/1.35 Arial, Helvetica, sans-serif;
+  isolation: isolate;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.boleta-design-paper-frame {
+  z-index: 3;
+  inset: 18px 24px 12px;
+  border: 0.7px solid var(--boleta-accent);
+}
+
+.boleta-design-watermark {
+  top: 50%;
+  left: 50%;
+  width: calc(100% - 100px);
+  max-width: none;
+  color: #f5f7f8;
+  font: 700 34px/1.1 Arial, Helvetica, sans-serif;
+}
+
+.boleta-design-paper-header {
+  position: absolute;
+  inset: 0 0 auto;
+  display: block;
+  height: 74px;
+  padding: 0;
+  border: 0;
+}
+
+.boleta-design-paper-brand {
+  position: absolute;
+  top: 28px;
+  left: 36px;
+  display: block;
+  width: 198px;
+  height: 42px;
+  overflow: visible;
+}
+
+.boleta-design-paper-brand img,
+.boleta-design-paper-logo {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 42px;
+  height: 42px;
+}
+
+.boleta-design-paper-logo {
+  font: 700 8px/1 Arial, Helvetica, sans-serif;
+}
+
+.boleta-design-paper-brand strong {
+  position: absolute;
+  top: 11px;
+  left: 48px;
+  width: 150px;
+  color: var(--boleta-accent);
+  font: 700 8px/1.2 Arial, Helvetica, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.boleta-design-paper-title {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  display: block;
+  width: 430px;
+  height: 74px;
+  color: var(--boleta-accent);
+  transform: translateX(-50%);
+}
+
+.boleta-design-paper-title strong {
+  position: absolute;
+  top: 24px;
+  right: 0;
+  left: 0;
+  font: 700 13px/15px Arial, Helvetica, sans-serif;
+}
+
+.boleta-design-paper-title span {
+  position: absolute;
+  top: 43px;
+  right: 0;
+  left: 0;
+  font: 700 9px/11px Arial, Helvetica, sans-serif;
+}
+
+.boleta-design-paper-title small {
+  position: absolute;
+  top: 58px;
+  right: 0;
+  left: 0;
+  font: 7px/9px Arial, Helvetica, sans-serif;
+}
+
+.boleta-design-paper-internal {
+  position: absolute;
+  top: 0;
+  right: 36px;
+  display: block;
+  width: 120px;
+  height: 70px;
+  color: var(--boleta-accent);
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+.boleta-design-paper-internal strong {
+  position: absolute;
+  top: 29px;
+  right: 0;
+  font-size: 7px;
+}
+
+.boleta-design-paper-internal span {
+  position: absolute;
+  top: 43px;
+  right: 0;
+  font-size: 9px;
+}
+
+.boleta-design-paper-intro {
+  position: absolute;
+  z-index: 1;
+  top: 78px;
+  right: 36px;
+  left: 36px;
+  margin: 0;
+  color: #2d3741;
+  font: 8px/1.45 Arial, Helvetica, sans-serif;
+}
+
+.boleta-design-paper-table {
+  position: absolute;
+  z-index: 1;
+  top: 112px;
+  left: 30px;
+  width: 782px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  color: #23282d;
+  font: 6.5px/1.35 Arial, Helvetica, sans-serif;
+  text-align: center;
+}
+
+.boleta-design-paper-table th:first-child,
+.boleta-design-paper-table th:nth-child(2),
+.boleta-design-paper-table th:nth-child(3) {
+  width: auto;
+}
+
+.boleta-design-column-section {
+  width: 76px;
+}
+
+.boleta-design-column-course {
+  width: 170px;
+}
+
+.boleta-design-column-competency {
+  width: 76px;
+}
+
+.boleta-design-column-grade {
+  width: 92px;
+}
+
+.boleta-design-paper-table th,
+.boleta-design-paper-table td {
+  padding: 3px;
+  border: 0.35px solid #b9bfc4;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+
+.boleta-design-paper-table thead th {
+  color: var(--boleta-accent);
+  background: color-mix(in srgb, var(--boleta-accent) 10%, white);
+  font-size: 6.5px;
+  font-weight: 700;
+}
+
+.boleta-design-paper-table tbody th {
+  background: color-mix(in srgb, var(--boleta-accent) 10%, white);
+  font-weight: 700;
+}
+
+.boleta-design-paper-table .boleta-design-row-metadata th,
+.boleta-design-paper-table .boleta-design-paper-status th,
+.boleta-design-paper-table .boleta-design-paper-status td {
+  background: color-mix(in srgb, var(--boleta-accent) 10%, white);
+  font-weight: 700;
+}
+
+.boleta-design-section-cell {
+  color: var(--boleta-accent);
+}
+
+.boleta-design-paper-footer {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: block;
+  min-height: 0;
+  color: #5a6065;
+  font: 6px/1.35 Arial, Helvetica, sans-serif;
+}
+
+.boleta-design-paper-notes {
+  position: absolute;
+  bottom: 11px;
+  left: 30px;
+  display: flex;
+  width: 500px;
+  gap: 0;
+  font: 6px/10px Arial, Helvetica, sans-serif;
+}
+
+.boleta-design-paper-codes {
+  position: absolute;
+  bottom: 41px;
+  left: 32px;
+  display: grid;
+  width: 105px;
+  grid-template-columns: 36px 36px;
+  column-gap: 8px;
+  row-gap: 11px;
+}
+
+.boleta-design-paper-qr {
+  display: block;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  object-fit: cover;
+}
+
+.boleta-design-paper-codes small {
+  color: #5f666c;
+  font-size: 6px;
+  text-align: left;
+}
+
+.boleta-design-paper-date {
+  position: absolute;
+  right: 30px;
+  bottom: 96px;
+  color: #5f666c;
+  font: 6.5px/11px Arial, Helvetica, sans-serif;
+}
+
+.boleta-design-paper-signature {
+  position: absolute;
+  right: 30px;
+  bottom: 27px;
+  display: block;
+  width: 159px;
+  height: 45px;
+  color: #5f666c;
+}
+
+.boleta-design-paper-signature strong {
+  position: absolute;
+  top: 16px;
+  right: 0;
+  width: 115px;
+  padding-top: 5px;
+  border-top: 0.2px solid var(--boleta-accent);
+  font-size: 7px;
+  font-weight: 400;
+  line-height: 1.2;
+}
+
+.boleta-design-paper-signature small {
+  position: absolute;
+  top: 31px;
+  right: 0;
+  width: 115px;
+  font-size: 7px;
+  line-height: 1.2;
+}
+
+@page {
+  size: A4 landscape;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body,
+  #root {
+    width: 297mm !important;
+    height: 210mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .boleta-design-paper-scroll,
+  .boleta-design-paper-scroll * {
+    visibility: visible !important;
+  }
+
+  .boleta-design-paper-scroll {
+    position: fixed;
+    z-index: 999999;
+    top: 0;
+    left: 0;
+    width: 297mm;
+    height: 210mm;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .boleta-design-paper {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 842px;
+    min-width: 842px;
+    height: 595px;
+    min-height: 595px;
+    margin: 0;
+    box-shadow: none;
+    transform: scale(1.33333);
+    transform-origin: top left;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

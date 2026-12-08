@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import { BookOpen, Building2, FileText, BarChart3, LogOut } from 'lucide-react';
 import '../assets/css/docente/docentehome.css';
 import { api, clearAuthSession, getAuthDni } from '../api';
@@ -7,6 +7,7 @@ import Cursos from './Cursos';
 import Boletas from './Boletas';
 import Reportes from './Reportes';
 import { useUrlView } from '../useUrlView';
+import { useResourceInvalidation } from '../resourceInvalidation';
 
 const DOCENTE_VIEWS = ['cursos', 'boletas', 'reportes'];
 
@@ -48,7 +49,7 @@ function DocenteHome() {
     logo: logoDefault
   });
 
-  useEffect(() => {
+  const cargarInstitucion = useCallback(() => {
     try {
       const config = JSON.parse(localStorage.getItem('config') || '{}');
       setInstitucion({
@@ -59,6 +60,12 @@ function DocenteHome() {
       console.error('No se pudo cargar la identidad de la institución.', error);
     }
   }, []);
+
+  useEffect(() => {
+    cargarInstitucion();
+  }, [cargarInstitucion]);
+
+  useResourceInvalidation('institution', cargarInstitucion);
 
   useEffect(() => {
     if (vista === 'cursos') {
@@ -112,6 +119,11 @@ function DocenteHome() {
       setLoading(false);
     }
   };
+
+  useResourceInvalidation(['courses', 'assignments', 'teachers'], async () => {
+    if (vista !== 'cursos') return;
+    await Promise.all([cargarDocente(), cargarCursos()]);
+  });
 
   const cerrarSesion = () => {
     clearAuthSession();

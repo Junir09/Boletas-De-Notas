@@ -3,8 +3,12 @@ import '../assets/css/admin/lista-estudiantes.css';
 import { api } from '../api';
 import { Trash2, Edit, Save, X, AlertTriangle, Check, Search, KeyRound } from 'lucide-react';
 import { ordenarEstudiantesPorGradoSeccion } from './estudiantesOrden';
+import { useOperation } from '../OperationContext';
+import * as XLSX from 'xlsx';
+import { parseStudentGrade } from '../gradeValidation';
 
 function ListaEstudiantes({ onRegister }) {
+  const runOperation = useOperation();
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -124,6 +128,65 @@ function ListaEstudiantes({ onRegister }) {
     }
   };
 
+  const exportarCodigosInstitucionales = async () => {
+    try {
+      const response = await fetch(api('/api/estudiantes/codigos-registro/exportar'), {
+        method: 'POST'
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok || !Array.isArray(result.data)) {
+        throw new Error(result.error || 'No se pudieron generar los códigos institucionales.');
+      }
+
+      if (result.data.length === 0) {
+        setModal({
+          open: true,
+          type: 'error',
+          title: 'No hay códigos nuevos para exportar',
+          message: 'No hay estudiantes sin correo para generar códigos institucionales.',
+          onConfirm: () => setModal((current) => ({ ...current, open: false }))
+        });
+        return;
+      }
+
+      const worksheet = XLSX.utils.json_to_sheet(result.data.map((student) => ({
+        DNI: student.dni,
+        Apellidos: student.apellidos,
+        Nombres: student.nombres,
+        Grado: student.grado,
+        Sección: student.seccion,
+        'Código institucional': student.code
+      })));
+      worksheet['!cols'] = [
+        { wch: 12 },
+        { wch: 24 },
+        { wch: 24 },
+        { wch: 12 },
+        { wch: 12 },
+        { wch: 24 }
+      ];
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Códigos institucionales');
+      XLSX.writeFile(workbook, 'codigos_institucionales_estudiantes.xlsx');
+
+      setModal({
+        open: true,
+        type: 'success',
+        title: 'Códigos exportados',
+        message: `Se exportaron ${result.generated} códigos. Se reemplazaron ${result.replaced || 0} códigos anteriores; dejaron de funcionar. Guarda el Excel de forma segura: los códigos no se pueden volver a consultar.`,
+        onConfirm: () => setModal((current) => ({ ...current, open: false }))
+      });
+    } catch (requestError) {
+      setModal({
+        open: true,
+        type: 'error',
+        title: 'No se pudieron exportar los códigos',
+        message: requestError.message || 'Intenta nuevamente.',
+        onConfirm: () => setModal((current) => ({ ...current, open: false }))
+      });
+    }
+  };
+
   // Filtrado local
   const normalizarTexto = (value) => String(value || '')
     .normalize('NFD')
@@ -148,7 +211,7 @@ function ListaEstudiantes({ onRegister }) {
       type: 'confirm',
       title: 'Confirmar eliminación',
       message: `¿Deseas eliminar a ${nombre || `DNI ${student.dni}`}? Esta acción no se puede deshacer.`,
-      onConfirm: () => executeDelete(student.dni)
+      onConfirm: () => runOperation('Eliminando estudiante…', () => executeDelete(student.dni))
     });
   };
 
@@ -189,32 +252,42 @@ function ListaEstudiantes({ onRegister }) {
   };
 
   // Eliminar masivo
-  const handleBulkDelete = () => {
-    if (!filtroGrado && !filtroSeccion) return;
-    
-    let msg = '¿Estás seguro de eliminar TODOS los estudiantes ';
-    if (filtroGrado && filtroSeccion) msg += `del grado ${filtroGrado}° sección ${filtroSeccion}?`;
-    else if (filtroGrado) msg += `del grado ${filtroGrado}° (todas las secciones)?`;
-    else if (filtroSeccion) msg += `de la sección ${filtroSeccion} (todos los grados)?`;
-    
-    msg += ' ESTA ACCIÓN ES IRREVERSIBLE.';
+  const handleBulkDelete = (deleteAll = false) => {
+    if (deleteAll && data.length === 0) return;
+    if (!deleteAll && !filtroGrado && !filtroSeccion) return;
+
+    let msg = deleteAll
+      ? `¿Estás seguro de eliminar los ${data.length} estudiantes registrados, sin importar los filtros actuales?`
+      : '¿Estás seguro de eliminar TODOS los estudiantes ';
+    if (!deleteAll && filtroGrado && filtroSeccion) msg += `del grado ${filtroGrado}° sección ${filtroSeccion}?`;
+    else if (!deleteAll && filtroGrado) msg += `del grado ${filtroGrado}° (todas las secciones)?`;
+    else if (!deleteAll && filtroSeccion) msg += `de la sección ${filtroSeccion} (todos los grados)?`;
+
+    msg += ' Esta acción es irreversible.';
 
     setModal({
       open: true,
       type: 'confirm',
-      title: '¿Eliminación Masiva?',
+      title: deleteAll ? '¿Eliminar todos los estudiantes?' : '¿Eliminación Masiva?',
       message: msg,
-      onConfirm: executeBulkDelete
+      onConfirm: () => runOperation(
+        deleteAll ? 'Eliminando todos los estudiantes…' : 'Eliminando estudiantes filtrados…',
+        () => executeBulkDelete(deleteAll)
+      )
     });
   };
 
-  const executeBulkDelete = async () => {
+  const executeBulkDelete = async (deleteAll = false) => {
     let deletionSucceeded = false;
     setModalActionLoading(true);
     try {
       const query = new URLSearchParams();
-      if (filtroGrado) query.append('grado', filtroGrado);
-      if (filtroSeccion) query.append('seccion', filtroSeccion);
+      if (deleteAll) {
+        query.set('all', 'true');
+      } else {
+        if (filtroGrado) query.append('grado', filtroGrado);
+        if (filtroSeccion) query.append('seccion', filtroSeccion);
+      }
 
       const resp = await fetch(api(`/api/estudiantes-masivo?${query.toString()}`), { method: 'DELETE' });
       
@@ -231,10 +304,14 @@ function ListaEstudiantes({ onRegister }) {
       
       if (resp.ok && json.ok) {
         deletionSucceeded = true;
-        setData((current) => current.filter((student) => (
-          (filtroGrado && String(student.grado) !== String(filtroGrado))
-          || (filtroSeccion && String(student.seccion) !== String(filtroSeccion))
-        )));
+        if (deleteAll) {
+          setData([]);
+        } else {
+          setData((current) => current.filter((student) => (
+            (filtroGrado && String(student.grado) !== String(filtroGrado))
+            || (filtroSeccion && String(student.seccion) !== String(filtroSeccion))
+          )));
+        }
         await refreshData();
         setModal({
           open: true,
@@ -380,6 +457,26 @@ function ListaEstudiantes({ onRegister }) {
               Eliminar filtrados
             </button>
           )}
+          {data.length > 0 && (
+            <button
+              className="btn-bulk-delete"
+              onClick={() => handleBulkDelete(true)}
+              title="Eliminar todos los estudiantes registrados"
+            >
+              <Trash2 size={16} aria-hidden="true" />
+              Eliminar todos
+            </button>
+          )}
+          {data.some((student) => !String(student.email || '').trim()) && (
+            <button
+              className="btn-export-enrollment-codes"
+              onClick={() => runOperation('Generando códigos y preparando Excel…', exportarCodigosInstitucionales)}
+              title="Generar y descargar los códigos para estudiantes sin correo"
+            >
+              <KeyRound size={16} aria-hidden="true" />
+              Exportar códigos
+            </button>
+          )}
           <button className="btn-register-student" onClick={onRegister}>
             <span aria-hidden="true">+</span>
             Registrar estudiante
@@ -463,7 +560,9 @@ function ListaEstudiantes({ onRegister }) {
                           }}
                         >
                           <option value="">-</option>
-                          {grados.map(g => <option key={g.id} value={g.id}>{g.nombre}</option>)}
+                          {grados
+                            .filter((grade) => parseStudentGrade(grade.nombre) !== null)
+                            .map((grade) => <option key={grade.id} value={grade.id}>{grade.nombre}</option>)}
                         </select>
                       ) : (
                         e.grado ? <span className="badge-grado">{String(e.grado).includes('°') ? e.grado : `${e.grado}°`}</span> : <span className="badge-sin-asignar">Sin asignar</span>
@@ -499,7 +598,7 @@ function ListaEstudiantes({ onRegister }) {
                       <div className="actions-cell">
                         {isEditing ? (
                           <>
-                            <button className="btn-icon btn-save" onClick={handleSaveEdit} title="Guardar">
+                            <button className="btn-icon btn-save" onClick={() => runOperation('Guardando estudiante…', handleSaveEdit)} title="Guardar">
                               <Save size={18} />
                             </button>
                             <button className="btn-icon btn-cancel" onClick={handleCancelEdit} title="Cancelar">
@@ -511,7 +610,7 @@ function ListaEstudiantes({ onRegister }) {
                             {!String(e.email || '').trim() && (
                               <button
                                 className="btn-icon btn-enrollment"
-                                onClick={() => generarCodigoRegistro(e)}
+                                onClick={() => runOperation('Generando código de registro…', () => generarCodigoRegistro(e))}
                                 title="Generar código institucional de registro"
                                 aria-label={`Generar código de registro para ${e.apellidos} ${e.nombres}`}
                                 disabled={modalActionLoading}
@@ -571,7 +670,11 @@ function ListaEstudiantes({ onRegister }) {
               {modal.type === 'confirm' ? (
                 <>
                   <button className="btn-secondary" onClick={() => setModal(prev => ({ ...prev, open: false }))} disabled={modalActionLoading}>Cancelar</button>
-                  <button className="btn-danger" onClick={modal.onConfirm} disabled={modalActionLoading}>
+                  <button
+                    className="btn-danger"
+                    onClick={modal.onConfirm}
+                    disabled={modalActionLoading}
+                  >
                     {modalActionLoading ? 'Eliminando…' : 'Eliminar'}
                   </button>
                 </>

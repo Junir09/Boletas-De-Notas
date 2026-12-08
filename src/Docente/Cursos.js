@@ -2,8 +2,10 @@ import React, { useState, useRef, useEffect } from 'react';
 import '../assets/css/docente/cursos.css';
 import { api, getAuthDni } from '../api';
 import { ArrowRight, UsersRound } from 'lucide-react';
+import { useOperation } from '../OperationContext';
 
 export default function Cursos({ docente = null, cursos = [], loading = false, asignaciones = {}, onIrBoletas }) {
+  const runOperation = useOperation();
   const [modalOpen, setModalOpen] = useState(false);
   const [modalAlumnos, setModalAlumnos] = useState([]);
   const [modalLoading, setModalLoading] = useState(false);
@@ -123,7 +125,7 @@ export default function Cursos({ docente = null, cursos = [], loading = false, a
                     <button
                       type="button"
                       className="docente-students-badge"
-                      onClick={() => verAlumnos(curso)}
+                      onClick={() => runOperation('Cargando alumnos del curso…', () => verAlumnos(curso))}
                       aria-label={`Ver ${alumnosTexto} de ${nombreCurso}`}
                     >
                       <UsersRound size={16} aria-hidden="true" />

@@ -122,6 +122,14 @@ async function cargarConfiguracionCorreo() {
   return rows[0] || null;
 }
 
+async function cargarConfiguracionSistema() {
+  await emailAuthSchemaReady;
+  const [rows] = await pool.query(
+    'SELECT config_json FROM configuracion_sistema WHERE id = 1 LIMIT 1'
+  );
+  return rows[0] ? JSON.parse(rows[0].config_json) : null;
+}
+
 function crearTransportadorCorreo(mailConfig, password) {
   return nodemailer.createTransport({
     host: mailConfig.smtp_host,
@@ -291,6 +299,9 @@ async function ensureSchema() {
     );
     await pool.query(
       'CREATE TABLE IF NOT EXISTS configuracion_correo (id TINYINT UNSIGNED NOT NULL, smtp_host VARCHAR(255) NOT NULL, smtp_port SMALLINT UNSIGNED NOT NULL, smtp_user VARCHAR(255) NOT NULL, sender_email VARCHAR(254) NOT NULL, sender_name VARCHAR(150) NULL, password_encrypted TEXT NOT NULL, updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY (id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    await pool.query(
+      'CREATE TABLE IF NOT EXISTS configuracion_sistema (id TINYINT UNSIGNED NOT NULL, config_json LONGTEXT NOT NULL, updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY (id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
     await pool.query(
       'CREATE TABLE IF NOT EXISTS codigos_acceso_estudiante (dni VARCHAR(20) NOT NULL, code_hash CHAR(64) NOT NULL, expires_at DATETIME NOT NULL, attempts TINYINT UNSIGNED NOT NULL DEFAULT 0, requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (dni), KEY idx_codigo_estudiante_expiracion (expires_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
@@ -2892,6 +2903,43 @@ app.delete('/api/estudiantes/:dni', async (req, res) => {
     res.status(500).json({ ok: false, error: e.message });
   } finally {
     if (connection) connection.release();
+  }
+});
+
+app.get('/api/configuracion/sistema', async (_req, res) => {
+  try {
+    const config = await cargarConfiguracionSistema();
+    return res.json({ ok: true, data: config });
+  } catch (e) {
+    console.error('No se pudo cargar la configuración del sistema:', e.message);
+    return res.status(500).json({ ok: false, error: 'No se pudo cargar la configuración del sistema' });
+  }
+});
+
+app.put('/api/configuracion/sistema', requireAuth, requireRole(['admin']), async (req, res) => {
+  const config = req.body?.config;
+  if (!config || typeof config !== 'object' || Array.isArray(config)) {
+    return res.status(400).json({ ok: false, error: 'La configuración enviada no es válida' });
+  }
+
+  let serializedConfig;
+  try {
+    serializedConfig = JSON.stringify(config);
+  } catch (e) {
+    return res.status(400).json({ ok: false, error: 'La configuración enviada no se pudo procesar' });
+  }
+
+  try {
+    await emailAuthSchemaReady;
+    await pool.query(`
+      INSERT INTO configuracion_sistema (id, config_json)
+      VALUES (1, ?)
+      ON DUPLICATE KEY UPDATE config_json = VALUES(config_json)
+    `, [serializedConfig]);
+    return res.json({ ok: true });
+  } catch (e) {
+    console.error('No se pudo guardar la configuración del sistema:', e.message);
+    return res.status(500).json({ ok: false, error: 'No se pudo guardar la configuración del sistema' });
   }
 });
 

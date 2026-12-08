@@ -99,6 +99,13 @@ CREATE TABLE IF NOT EXISTS `configuracion_correo` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `configuracion_sistema` (
+  `id` TINYINT UNSIGNED NOT NULL,
+  `config_json` LONGTEXT NOT NULL,
+  `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `codigos_acceso_estudiante` (
   `dni` VARCHAR(20) NOT NULL,
   `code_hash` CHAR(64) NOT NULL,

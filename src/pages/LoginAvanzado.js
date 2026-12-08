@@ -4,6 +4,7 @@ import '../assets/css/login.css';
 import logoDefault from '../assets/images/logo.png';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useOperation } from '../OperationContext';
+import { loadSystemConfig } from '../systemConfig';
 
 function LoginAvanzado({ onSuccess }) {
   const runOperation = useOperation();
@@ -17,12 +18,21 @@ function LoginAvanzado({ onSuccess }) {
   const logoActivationRef = useRef({ clicks: 0, lastClick: 0 });
 
   useEffect(() => {
+    let active = true;
     try {
       const config = JSON.parse(localStorage.getItem('config') || '{}');
       if (config.logoDataUrl) setLogoUrl(config.logoDataUrl);
     } catch (configError) {
       console.error('No se pudo cargar el logotipo institucional.', configError);
     }
+    loadSystemConfig()
+      .then((config) => {
+        if (active && config?.logoDataUrl) setLogoUrl(config.logoDataUrl);
+      })
+      .catch((configError) => {
+        console.error('No se pudo sincronizar el logotipo institucional.', configError);
+      });
+    return () => { active = false; };
   }, []);
 
   const cambiarModo = () => {

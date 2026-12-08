@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, FileText } from 'lucide-react';
 import {
-  BOLETA_DESIGN_STORAGE_KEY,
   DEFAULT_BOLETA_DESIGN,
   readBoletaDesign
 } from '../boletaDesign';
 import logoDefault from '../assets/images/logo.png';
 import { imageFileToPng } from '../imageToPng';
-import { invalidateResources } from '../resourceInvalidation';
+import { useResourceInvalidation } from '../resourceInvalidation';
+import { loadSystemConfig, saveSystemConfig } from '../systemConfig';
 import '../assets/css/admin/diseno-boleta.css';
 
 const normalizarNombreInstitucion = (nombre) => String(nombre || '')
@@ -53,15 +53,9 @@ function DisenoBoleta() {
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  const cargarConfiguracionDesdeCache = () => {
     try {
       setDesign(readBoletaDesign());
-    } catch (loadError) {
-      setError('No se pudo leer el diseño guardado de la boleta.');
-      console.error('No se pudo cargar el diseño de boleta.', loadError);
-    }
-
-    try {
       const institution = JSON.parse(localStorage.getItem('config') || '{}');
       setInstitutionName(normalizarNombreInstitucion(institution.institutionName || 'Institución Educativa'));
       setLogo(institution.logoDataUrl || logoDefault);
@@ -69,10 +63,27 @@ function DisenoBoleta() {
       setDirectorName(String(institution.directorName || ''));
       setDirectorSignatureDataUrl(String(institution.directorSignatureDataUrl || ''));
     } catch (loadError) {
-      console.error('No se pudo cargar la identidad institucional para la vista previa.', loadError);
+      setError('No se pudo leer la configuración institucional guardada.');
+      console.error('No se pudo cargar la configuración de boleta.', loadError);
       setLogo(logoDefault);
     }
+  };
+
+  useEffect(() => {
+    let active = true;
+    loadSystemConfig()
+      .then(() => { if (active) cargarConfiguracionDesdeCache(); })
+      .catch((loadError) => {
+        console.error('No se pudo sincronizar la configuración de boleta.', loadError);
+        if (active) {
+          cargarConfiguracionDesdeCache();
+          setError('No se pudo sincronizar con el servidor; se muestran los datos locales.');
+        }
+      });
+    return () => { active = false; };
   }, []);
+
+  useResourceInvalidation('institution', cargarConfiguracionDesdeCache);
 
   useEffect(() => {
     let active = true;
@@ -141,23 +152,23 @@ function DisenoBoleta() {
     );
   };
 
-  const saveDesign = (event) => {
+  const saveDesign = async (event) => {
     event.preventDefault();
     setError('');
     try {
       const currentConfig = JSON.parse(localStorage.getItem('config') || '{}');
-      localStorage.setItem('config', JSON.stringify({
+      const nextConfig = {
         ...currentConfig,
         institutionName: normalizarNombreInstitucion(institutionName),
         modularCode: modularCode.trim(),
         directorName: directorName.trim(),
-        directorSignatureDataUrl
-      }));
-      localStorage.setItem(BOLETA_DESIGN_STORAGE_KEY, JSON.stringify(design));
-      invalidateResources(['institution']);
+        directorSignatureDataUrl,
+        boletaDesign: design
+      };
+      await saveSystemConfig(nextConfig);
       setStatus('Diseño y datos de boleta guardados. Se aplicarán a los próximos PDF.');
     } catch (saveError) {
-      setError('No se pudo guardar el diseño de boleta en este navegador.');
+      setError(saveError.message || 'No se pudo guardar el diseño de boleta en el servidor.');
       console.error('No se pudo guardar el diseño de boleta.', saveError);
     }
   };

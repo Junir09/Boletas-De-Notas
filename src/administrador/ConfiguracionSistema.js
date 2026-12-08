@@ -4,7 +4,8 @@ import { api } from '../api';
 import { Edit, Trash2, ZoomIn, ZoomOut, Check, AlertTriangle } from 'lucide-react';
 import { ajustarCalendarioBimestres, crearBimestres } from './calendarioEscolar';
 import { useOperation } from '../OperationContext';
-import { invalidateResources } from '../resourceInvalidation';
+import { loadSystemConfig, saveSystemConfig } from '../systemConfig';
+import { BOLETA_DESIGN_STORAGE_KEY } from '../boletaDesign';
 import { GRADE_OPTIONS, normalizeStudentGrade } from '../gradeValidation';
 
 const TITULO_BIENVENIDA_PREDETERMINADO = 'Bienvenido al Sistema de Boletas de Notas';
@@ -118,8 +119,38 @@ function ConfiguracionSistema() {
   };
 
   useEffect(() => {
-    try {
-      const cfg = JSON.parse(localStorage.getItem('config') || '{}');
+    let active = true;
+    const cargarIdentidadInstitucional = async () => {
+      let cfg = {};
+      try {
+        cfg = JSON.parse(localStorage.getItem('config') || '{}');
+      } catch (error) {
+        console.error('No se pudo leer la configuración local.', error);
+      }
+
+      try {
+        const sharedConfig = await loadSystemConfig();
+        if (sharedConfig) {
+          cfg = sharedConfig;
+        } else {
+          const legacyDesign = localStorage.getItem(BOLETA_DESIGN_STORAGE_KEY);
+          if (legacyDesign) {
+            try {
+              cfg.boletaDesign = JSON.parse(legacyDesign);
+            } catch (error) {
+              console.error('No se pudo migrar el diseño local de la boleta.', error);
+            }
+          }
+          if (Object.keys(cfg).length > 0) {
+            await saveSystemConfig(cfg);
+          }
+        }
+      } catch (error) {
+        console.error('No se pudo cargar la configuración compartida.', error);
+        if (active) setStatus(error.message || 'No se pudo cargar la configuración compartida.');
+      }
+
+      if (!active) return;
       const configuredTitle = String(cfg.welcomeTitle || '').trim();
       setWelcomeTitle(
         configuredTitle && configuredTitle !== TITULO_BIENVENIDA_ANTERIOR
@@ -128,15 +159,14 @@ function ConfiguracionSistema() {
       );
       setLogoDataUrl(String(cfg.logoDataUrl || ''));
       setLogoPdfDataUrl(String(cfg.logoPdfDataUrl || cfg.logoDataUrl || ''));
-    } catch {
-      setWelcomeTitle(TITULO_BIENVENIDA_PREDETERMINADO);
-      setLogoDataUrl('');
-      setLogoPdfDataUrl('');
-    }
+    };
+
+    cargarIdentidadInstitucional();
     cargarGrados();
     cargarSecciones();
     cargarAniosEscolares();
     cargarConfiguracionCorreo();
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -618,20 +648,23 @@ function ConfiguracionSistema() {
     img.src = cropImage;
   };
 
-  const guardar = () => {
+  const guardar = async () => {
     try {
       const currentConfig = JSON.parse(localStorage.getItem('config') || '{}');
+      const savedDesign = localStorage.getItem(BOLETA_DESIGN_STORAGE_KEY);
+      if (!currentConfig.boletaDesign && savedDesign) {
+        currentConfig.boletaDesign = JSON.parse(savedDesign);
+      }
       const cfg = {
         ...currentConfig,
         welcomeTitle: welcomeTitle.trim(),
         logoDataUrl: logoDataUrl || '',
         logoPdfDataUrl: logoPdfDataUrl || ''
       };
-      localStorage.setItem('config', JSON.stringify(cfg));
-      invalidateResources(['institution']);
+      await saveSystemConfig(cfg);
       setModalConfig({ type: 'save-success' });
-    } catch {
-      setStatus('Error al guardar');
+    } catch (error) {
+      setStatus(error.message || 'No se pudo guardar la configuración del sistema.');
     }
   };
 

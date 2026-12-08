@@ -4,7 +4,8 @@ import LoginAvanzado from './pages/LoginAvanzado';
 import logoDefault from './assets/images/logo.png';
 import { LoaderCircle } from 'lucide-react';
 import { useOperation } from './OperationContext';
-import { useResourceInvalidation } from './resourceInvalidation';
+import { invalidateResources, useResourceInvalidation } from './resourceInvalidation';
+import { loadSystemConfig } from './systemConfig';
 
 const DocenteHome = lazy(() => import('./Docente/DocenteHome'));
 const AdminHome = lazy(() => import('./administrador/AdminHome'));
@@ -146,7 +147,7 @@ function App() {
     return () => window.clearTimeout(timeout);
   }, [session, limpiarSesion]);
 
-  const cargarIdentidadInstitucional = useCallback(() => {
+  const cargarIdentidadDesdeCache = useCallback(() => {
     try {
       const cfg = JSON.parse(localStorage.getItem('config') || '{}');
       if (cfg && typeof cfg === 'object') {
@@ -166,6 +167,21 @@ function App() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    loadSystemConfig()
+      .then((config) => {
+        if (!active) return;
+        cargarIdentidadDesdeCache();
+        if (config) invalidateResources(['institution']);
+      })
+      .catch((error) => {
+        console.error('No se pudo sincronizar la configuración institucional.', error);
+        if (active) cargarIdentidadDesdeCache();
+      });
+    return () => { active = false; };
+  }, [cargarIdentidadDesdeCache]);
+
+  useEffect(() => {
     let favicon = document.querySelector('link[rel="icon"]');
     if (!favicon) {
       favicon = document.createElement('link');
@@ -177,11 +193,7 @@ function App() {
     favicon.href = logoUrl || logoDefault;
   }, [logoUrl]);
 
-  useEffect(() => {
-    cargarIdentidadInstitucional();
-  }, [cargarIdentidadInstitucional]);
-
-  useResourceInvalidation('institution', cargarIdentidadInstitucional);
+  useResourceInvalidation('institution', cargarIdentidadDesdeCache);
 
   const validar = () => {
     const v = valor.trim();

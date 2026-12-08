@@ -104,15 +104,10 @@ function DisenoBoleta() {
     if (!file) return;
     setError('');
     setStatus('');
-    if (!['image/png', 'image/jpeg'].includes(file.type)) {
-      setError(`La imagen de ${description} debe ser PNG o JPG.`);
+    if (!file.type.toLowerCase().startsWith('image/')) {
+      setError(`La imagen de ${description} debe ser un formato de imagen compatible con el navegador.`);
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setError(`La imagen de ${description} no puede superar los 5 MB.`);
-      return;
-    }
-
     try {
       onImageReady(await imageFileToPng(file, maxWidth, maxHeight));
     } catch (imageError) {
@@ -258,7 +253,7 @@ function DisenoBoleta() {
             </label>
             <div className="boleta-design-file-field">
               <label className="boleta-design-field" htmlFor="boleta-director-signature">
-                <span>Imagen de firma digital de dirección (PNG o JPG, máximo 5 MB)</span>
+                <span>Imagen de firma digital de dirección (PNG, JPG, WebP, GIF, SVG u otros compatibles)</span>
               </label>
               <button
                 type="button"
@@ -273,7 +268,7 @@ function DisenoBoleta() {
                 id="boleta-director-signature"
                 type="file"
                 className="boleta-design-file-input"
-                accept="image/png,image/jpeg"
+                accept="image/*"
                 onChange={handleSignatureFileChange}
                 ref={signatureFileRef}
               />
@@ -296,7 +291,7 @@ function DisenoBoleta() {
             </div>
             <div className="boleta-design-file-field">
               <label className="boleta-design-field" htmlFor="boleta-watermark-image">
-                <span>Imagen de marca de agua (PNG o JPG, máximo 5 MB)</span>
+                <span>Imagen de marca de agua (PNG, JPG, WebP, GIF, SVG u otros compatibles)</span>
               </label>
               <button
                 type="button"
@@ -311,7 +306,7 @@ function DisenoBoleta() {
                 id="boleta-watermark-image"
                 type="file"
                 className="boleta-design-file-input"
-                accept="image/png,image/jpeg"
+                accept="image/*"
                 onChange={handleWatermarkFileChange}
                 ref={watermarkFileRef}
               />
@@ -324,6 +319,43 @@ function DisenoBoleta() {
                 </button>
               </div>
             )}
+          </section>
+
+          <section className="boleta-design-card" aria-labelledby="boleta-texts-title">
+            <div className="boleta-design-card-heading">
+              <h2 id="boleta-texts-title">Textos de la boleta</h2>
+              <p>Personaliza el nivel educativo y las notas informativas del pie de página.</p>
+            </div>
+            <label className="boleta-design-field" htmlFor="boleta-school-level-text">
+              <span>Texto de nivel educativo</span>
+              <input
+                id="boleta-school-level-text"
+                type="text"
+                maxLength={100}
+                value={design.schoolLevelText}
+                onChange={(event) => updateDesign('schoolLevelText', event.target.value)}
+              />
+            </label>
+            <label className="boleta-design-field" htmlFor="boleta-footer-note-1">
+              <span>Nota informativa al pie 1</span>
+              <textarea
+                id="boleta-footer-note-1"
+                maxLength={200}
+                rows={2}
+                value={design.footerNote1}
+                onChange={(event) => updateDesign('footerNote1', event.target.value)}
+              />
+            </label>
+            <label className="boleta-design-field" htmlFor="boleta-footer-note-2">
+              <span>Nota informativa al pie 2</span>
+              <textarea
+                id="boleta-footer-note-2"
+                maxLength={200}
+                rows={2}
+                value={design.footerNote2}
+                onChange={(event) => updateDesign('footerNote2', event.target.value)}
+              />
+            </label>
           </section>
 
           <section className="boleta-design-card" aria-labelledby="boleta-fields-title">
@@ -370,7 +402,9 @@ function DisenoBoleta() {
                 </div>
                 <div className="boleta-design-paper-title">
                   <strong>BOLETA ANUAL DE CALIFICACIONES</strong>
-                  {design.showSchoolLevel && <span>EDUCACIÓN BÁSICA REGULAR · NIVEL SECUNDARIA</span>}
+                  {design.showSchoolLevel && design.schoolLevelText.trim() && (
+                    <span>{design.schoolLevelText.trim().toUpperCase()}</span>
+                  )}
                   {design.headerLabel.trim() && <small>{design.headerLabel.toUpperCase()}</small>}
                 </div>
                 {design.showInternalCodes && previewQrs.length === 2 && (
@@ -431,8 +465,10 @@ function DisenoBoleta() {
               <footer className="boleta-design-paper-footer">
                 {design.showFooter && (
                   <div className="boleta-design-paper-notes">
-                    <span>Documento informativo de la institución; no sustituye al certificado oficial emitido por MINEDU.</span>
-                    <span>Para validar estos datos, solicite confirmación directamente a la institución educativa.</span>
+                    {[design.footerNote1, design.footerNote2]
+                      .map((note) => note.trim())
+                      .filter(Boolean)
+                      .map((note, index) => <span key={index}>{note}</span>)}
                   </div>
                 )}
                 {design.showInternalCodes && previewQrs.length === 2 && (

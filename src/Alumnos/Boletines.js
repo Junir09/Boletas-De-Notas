@@ -183,9 +183,12 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
     }
     doc.setFontSize(13);
     doc.text(titulo, W / 2, 36, { align: 'center' });
-    if (design.showSchoolLevel) {
+    if (design.showSchoolLevel && design.schoolLevelText.trim()) {
       doc.setFontSize(9);
-      doc.text('EDUCACIÓN BÁSICA REGULAR · NIVEL SECUNDARIA', W / 2, 51, { align: 'center' });
+      doc.text(design.schoolLevelText.trim().toUpperCase(), W / 2, 51, {
+        align: 'center',
+        maxWidth: W - 100
+      });
     }
     if (design.headerLabel.trim()) {
       doc.setFont('helvetica', 'normal');
@@ -334,8 +337,12 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
           doc.setTextColor(90, 96, 101);
           doc.setFont('helvetica', 'normal');
           doc.setFontSize(6);
-          doc.text('Documento informativo de la institución; no sustituye al certificado oficial emitido por MINEDU.', 30, H - 26, { maxWidth: W - 60 });
-          doc.text('Para validar estos datos, solicite confirmación directamente a la institución educativa.', 30, H - 16, { maxWidth: W - 60 });
+          [design.footerNote1, design.footerNote2]
+            .map((note) => note.trim())
+            .filter(Boolean)
+            .forEach((note, index) => {
+              doc.text(note, 30, H - 26 + index * 10, { maxWidth: W - 60 });
+            });
         }
       }
     });
@@ -390,7 +397,7 @@ export default function Boletines({ alumno, cursos, cursoSel, onChangeCursoSel }
     try {
       const cfg = JSON.parse(localStorage.getItem('config') || '{}');
       if (cfg.logoDataUrl) {
-        setLogoUrl(cfg.logoDataUrl);
+        setLogoUrl(cfg.logoPdfDataUrl || cfg.logoDataUrl);
         return;
       }
       const response = await fetch(logoDefault);

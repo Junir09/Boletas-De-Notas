@@ -1096,6 +1096,7 @@
   flex-wrap: wrap;
   width: 100%;
   justify-content: center;
+  align-items: flex-start;
   gap: 24px;
   margin-top: 16px;
 }
@@ -1107,6 +1108,11 @@
   flex-direction: column;
   align-items: center;
   gap: 12px;
+}
+
+.cropper-modal .cropper-container:focus-visible {
+  outline: 3px solid #6f9aff;
+  outline-offset: 3px;
 }
 
 .cropper-modal .cropper-container {
@@ -1142,6 +1148,16 @@
   user-select: none;
 }
 
+.cropper-modal .cropper-help {
+  width: 100%;
+  max-width: min(400px, 55vh);
+  margin: -2px 0 0;
+  color: #64748b;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  text-align: center;
+}
+
 .cropper-modal .cropper-overlay-guide {
   box-sizing: border-box;
   position: absolute;
@@ -1166,6 +1182,14 @@
   border: 1px solid #e5eaf2;
   border-radius: 10px;
   background: #f7f9fc;
+}
+
+.cropper-modal .cropper-zoom-value {
+  grid-column: 1 / -1;
+  color: #52627a;
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 .cropper-modal .cropper-controls input[type="range"] {
@@ -1203,6 +1227,88 @@
 .cropper-modal .cropper-controls .cropper-zoom-button:disabled {
   cursor: not-allowed;
   opacity: 0.45;
+}
+
+.cropper-modal .cropper-error {
+  width: 100%;
+  margin: 0;
+  color: #b42318;
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.cropper-modal .cropper-preview-section {
+  display: flex;
+  flex: 0 0 180px;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.cropper-modal .cropper-preview-section h4 {
+  margin: 0;
+  color: #34445c;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.cropper-modal .cropper-preview {
+  position: relative;
+  box-sizing: border-box;
+  width: 180px;
+  height: 180px;
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px #d6deea;
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.cropper-modal .cropper-preview img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: cover;
+  object-position: center;
+  pointer-events: none;
+  transform-origin: center;
+  user-select: none;
+}
+
+.cropper-modal .cropper-preview span {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  padding: 18px;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.cropper-modal .cropper-reset-button {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid #dfe6f0;
+  border-radius: 8px;
+  color: #47618e;
+  background: #fff;
+  font-size: 0.76rem;
+}
+
+.cropper-modal .cropper-reset-button:hover:not(:disabled) {
+  color: #34589d;
+  background: #eff4ff;
+}
+
+.cropper-modal .cropper-reset-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 
 .cropper-modal .configuracion-modal-actions {

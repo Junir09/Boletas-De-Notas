@@ -172,7 +172,8 @@ function App() {
       favicon.rel = 'icon';
       document.head.appendChild(favicon);
     }
-    favicon.type = 'image/png';
+    const imageType = /^data:(image\/[a-z0-9.+-]+);/i.exec(logoUrl);
+    favicon.type = imageType ? imageType[1] : 'image/png';
     favicon.href = logoUrl || logoDefault;
   }, [logoUrl]);
 

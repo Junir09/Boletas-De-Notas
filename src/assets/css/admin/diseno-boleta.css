@@ -80,7 +80,8 @@
   font-weight: 600;
 }
 
-.boleta-design-field input[type="text"] {
+.boleta-design-field input[type="text"],
+.boleta-design-field textarea {
   width: 100%;
   box-sizing: border-box;
   min-height: 42px;
@@ -92,7 +93,14 @@
   font: inherit;
 }
 
-.boleta-design-field input[type="text"]:focus-visible {
+.boleta-design-field textarea {
+  min-height: 68px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.boleta-design-field input[type="text"]:focus-visible,
+.boleta-design-field textarea:focus-visible {
   outline: 3px solid rgba(66, 99, 174, 0.2);
   border-color: #4263ae;
 }

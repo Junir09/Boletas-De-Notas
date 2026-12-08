@@ -58,6 +58,7 @@ export default function Reportes() {
   const [notas, setNotas] = useState({});
   const [loading, setLoading] = useState(false);
   const [logoUrl, setLogoUrl] = useState('');
+  const [logoPdfUrl, setLogoPdfUrl] = useState('');
   const [nombreInstitucion, setNombreInstitucion] = useState('Institución Educativa');
   const [nombreDocente, setNombreDocente] = useState('Docente responsable');
   const [anioEscolar, setAnioEscolar] = useState(new Date().getFullYear());
@@ -71,6 +72,7 @@ export default function Reportes() {
       const cfg = JSON.parse(localStorage.getItem('config') || '{}');
       setNombreInstitucion(String(cfg.institutionName || 'Institución Educativa').trim() || 'Institución Educativa');
       setLogoUrl(String(cfg.logoDataUrl || ''));
+      setLogoPdfUrl(String(cfg.logoPdfDataUrl || cfg.logoDataUrl || ''));
     } catch (error) {
       console.error('No se pudo cargar la identidad institucional del reporte.', error);
     }
@@ -333,16 +335,16 @@ export default function Reportes() {
         doc.setLineWidth(0.8);
         doc.line(40, 123, W - 40, 123);
 
-        if (logoUrl) {
+        if (logoPdfUrl) {
           try {
-            const image = doc.getImageProperties(logoUrl);
+            const image = doc.getImageProperties(logoPdfUrl);
             const maxSize = 58;
             const ratio = image.width / image.height;
             const imageWidth = ratio >= 1 ? maxSize : maxSize * ratio;
             const imageHeight = ratio >= 1 ? maxSize / ratio : maxSize;
             doc.addImage(
-              logoUrl,
-              logoUrl.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG',
+              logoPdfUrl,
+              logoPdfUrl.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG',
               40 + (maxSize - imageWidth) / 2,
               20 + (maxSize - imageHeight) / 2,
               imageWidth,

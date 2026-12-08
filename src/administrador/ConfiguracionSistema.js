@@ -34,6 +34,7 @@ function ConfiguracionSistema() {
   const runOperation = useOperation();
   const [welcomeTitle, setWelcomeTitle] = useState('');
   const [logoDataUrl, setLogoDataUrl] = useState('');
+  const [logoPdfDataUrl, setLogoPdfDataUrl] = useState('');
   const [status, setStatus] = useState('');
   const [emailSettings, setEmailSettings] = useState({
     smtpHost: BREVO_SMTP_HOST,
@@ -82,6 +83,8 @@ function ConfiguracionSistema() {
   const [modalConfig, setModalConfig] = useState({ type: null, subType: null, id: null });
   const [cropImage, setCropImage] = useState(null);
   const [cropDimensions, setCropDimensions] = useState(null);
+  const [cropError, setCropError] = useState('');
+  const [cropKeepsAnimation, setCropKeepsAnimation] = useState(false);
   const [cropViewportSize, setCropViewportSize] = useState(0);
   const [cropScale, setCropScale] = useState(1);
   const [cropPos, setCropPos] = useState({ x: 0, y: 0 });
@@ -124,9 +127,11 @@ function ConfiguracionSistema() {
           : TITULO_BIENVENIDA_PREDETERMINADO
       );
       setLogoDataUrl(String(cfg.logoDataUrl || ''));
+      setLogoPdfDataUrl(String(cfg.logoPdfDataUrl || cfg.logoDataUrl || ''));
     } catch {
       setWelcomeTitle(TITULO_BIENVENIDA_PREDETERMINADO);
       setLogoDataUrl('');
+      setLogoPdfDataUrl('');
     }
     cargarGrados();
     cargarSecciones();
@@ -492,6 +497,10 @@ function ConfiguracionSistema() {
       reader.onload = () => {
         setCropImage(reader.result);
         setCropDimensions(null);
+        setCropError('');
+        setCropKeepsAnimation(
+          file.type.toLowerCase() === 'image/gif' || /\.gif$/i.test(file.name)
+        );
         setCropScale(1);
         setCropPos({ x: 0, y: 0 });
         setModalConfig({ type: 'cropper' });
@@ -551,6 +560,29 @@ function ConfiguracionSistema() {
     setIsDragging(false);
   };
 
+  const restablecerRecorte = () => {
+    setCropScale(1);
+    setCropPos({ x: 0, y: 0 });
+  };
+
+  const handleCropKeyDown = (e) => {
+    const directions = {
+      ArrowLeft: { x: -1, y: 0 },
+      ArrowRight: { x: 1, y: 0 },
+      ArrowUp: { x: 0, y: -1 },
+      ArrowDown: { x: 0, y: 1 }
+    };
+    const direction = directions[e.key];
+    if (!direction) return;
+    e.preventDefault();
+    const step = e.shiftKey ? 10 : 1;
+    const limits = getCropMovementLimits();
+    setCropPos((position) => ({
+      x: Math.max(-limits.x, Math.min(limits.x, position.x + direction.x * step)),
+      y: Math.max(-limits.y, Math.min(limits.y, position.y + direction.y * step))
+    }));
+  };
+
   const saveCrop = () => {
     if (!cropDimensions || !cropViewportSize) {
       setStatus('Espera a que la imagen termine de cargar antes de recortarla');
@@ -577,7 +609,9 @@ function ConfiguracionSistema() {
 
     img.onload = () => {
       ctx.drawImage(img, sourceX, sourceY, sourceSize, sourceSize, 0, 0, canvas.width, canvas.height);
-      setLogoDataUrl(canvas.toDataURL('image/png'));
+      const staticLogo = canvas.toDataURL('image/png');
+      setLogoDataUrl(cropKeepsAnimation ? cropImage : staticLogo);
+      setLogoPdfDataUrl(staticLogo);
       setModalConfig({ type: null });
     };
     img.onerror = () => setStatus('No se pudo recortar la imagen seleccionada');
@@ -590,7 +624,8 @@ function ConfiguracionSistema() {
       const cfg = {
         ...currentConfig,
         welcomeTitle: welcomeTitle.trim(),
-        logoDataUrl: logoDataUrl || ''
+        logoDataUrl: logoDataUrl || '',
+        logoPdfDataUrl: logoPdfDataUrl || ''
       };
       localStorage.setItem('config', JSON.stringify(cfg));
       invalidateResources(['institution']);
@@ -631,7 +666,10 @@ function ConfiguracionSistema() {
     }
   };
 
-  const limpiarLogo = () => setLogoDataUrl('');
+  const limpiarLogo = () => {
+    setLogoDataUrl('');
+    setLogoPdfDataUrl('');
+  };
 
   // === GRADOS ===
   const crearGrado = async () => {
@@ -1420,18 +1458,25 @@ function ConfiguracionSistema() {
                 <div
                   ref={cropperContainerRef}
                   className="cropper-container"
+                  role="group"
+                  tabIndex={0}
+                  aria-label="Área de recorte. Arrastra la imagen o usa las flechas del teclado para encuadrarla."
                   onPointerDown={handlePointerDown}
                   onPointerMove={handlePointerMove}
                   onPointerUp={handlePointerUp}
                   onPointerCancel={handlePointerUp}
+                  onKeyDown={handleCropKeyDown}
                 >
                   <img
                     src={cropImage}
-                    onLoad={(event) => setCropDimensions({
-                      width: event.currentTarget.naturalWidth,
-                      height: event.currentTarget.naturalHeight
-                    })}
-                    onError={() => setStatus('No se pudo cargar la imagen seleccionada')}
+                    onLoad={(event) => {
+                      setCropDimensions({
+                        width: event.currentTarget.naturalWidth,
+                        height: event.currentTarget.naturalHeight
+                      });
+                      setCropError('');
+                    }}
+                    onError={() => setCropError('No se pudo cargar la imagen seleccionada')}
                     style={{
                       transform: `translate(${cropPos.x}px, ${cropPos.y}px) scale(${cropScale})`,
                       cursor: isDragging ? 'grabbing' : 'grab'
@@ -1441,44 +1486,77 @@ function ConfiguracionSistema() {
                   />
                   <div className="cropper-overlay-guide" aria-hidden="true"></div>
                 </div>
+                <p className="cropper-help">
+                  Arrastra para encuadrar. Usa las flechas para ajustes precisos; con Mayús el movimiento es mayor.
+                  {cropKeepsAnimation && ' En la web se conservará el GIF animado completo; el encuadre se aplicará a PDF e impresión, donde será estático.'}
+                </p>
                 <div className="cropper-controls">
-                    <button
-                      type="button"
-                      className="cropper-zoom-button"
-                      aria-label="Reducir zoom"
-                      onClick={() => cambiarZoomRecorte(cropScale - 0.1)}
-                      disabled={cropScale <= 1}
-                    >
-                      <ZoomOut size={19} aria-hidden="true" />
-                    </button>
-                    <input
-                      type="range"
-                      min="1"
-                      max="3"
-                      step="0.1"
-                      value={cropScale}
-                      aria-label="Zoom del recorte"
-                      disabled={!cropDimensions || !cropViewportSize}
-                      onChange={(e) => cambiarZoomRecorte(Number(e.target.value))}
-                    />
-                    <button
-                      type="button"
-                      className="cropper-zoom-button"
-                      aria-label="Aumentar zoom"
-                      onClick={() => cambiarZoomRecorte(cropScale + 0.1)}
-                      disabled={cropScale >= 3}
-                    >
-                      <ZoomIn size={19} aria-hidden="true" />
-                    </button>
+                  <button
+                    type="button"
+                    className="cropper-zoom-button"
+                    aria-label="Reducir zoom"
+                    onClick={() => cambiarZoomRecorte(cropScale - 0.1)}
+                    disabled={cropScale <= 1}
+                  >
+                    <ZoomOut size={19} aria-hidden="true" />
+                  </button>
+                  <input
+                    type="range"
+                    min="1"
+                    max="3"
+                    step="0.1"
+                    value={cropScale}
+                    aria-label="Zoom del recorte"
+                    disabled={!cropDimensions || !cropViewportSize}
+                    onChange={(e) => cambiarZoomRecorte(Number(e.target.value))}
+                  />
+                  <button
+                    type="button"
+                    className="cropper-zoom-button"
+                    aria-label="Aumentar zoom"
+                    onClick={() => cambiarZoomRecorte(cropScale + 0.1)}
+                    disabled={cropScale >= 3}
+                  >
+                    <ZoomIn size={19} aria-hidden="true" />
+                  </button>
+                  <output className="cropper-zoom-value" aria-live="polite">
+                    Zoom {Math.round(cropScale * 100)}%
+                  </output>
                 </div>
+                {cropError && <p className="cropper-error" role="alert">{cropError}</p>}
               </div>
+              <aside className="cropper-preview-section" aria-label="Vista previa del logo recortado">
+                <h4>Vista previa</h4>
+                <div className="cropper-preview">
+                  {cropDimensions && cropViewportSize ? (
+                    <img
+                      src={cropImage}
+                      alt="Vista previa del logo"
+                      draggable={false}
+                      style={{
+                        transform: `translate(${cropPos.x * (180 / cropViewportSize)}px, ${cropPos.y * (180 / cropViewportSize)}px) scale(${cropScale})`
+                      }}
+                    />
+                  ) : (
+                    <span>La vista previa aparecerá cuando la imagen esté lista.</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="cropper-reset-button"
+                  onClick={restablecerRecorte}
+                  disabled={!cropDimensions || (cropScale === 1 && cropPos.x === 0 && cropPos.y === 0)}
+                >
+                  Restablecer encuadre
+                </button>
+              </aside>
             </div>
             
             <div className="configuracion-modal-actions">
               <button type="button" onClick={() => setModalConfig({ type: null })} className="configuracion-btn-secondary">
                 Cancelar
               </button>
-              <button type="button" onClick={saveCrop} className="configuracion-btn-primary" disabled={!cropDimensions || !cropViewportSize}>
+              <button type="button" onClick={saveCrop} className="configuracion-btn-primary" disabled={!cropDimensions || !cropViewportSize || Boolean(cropError)}>
                 Recortar y Guardar
               </button>
             </div>

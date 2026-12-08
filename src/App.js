@@ -23,6 +23,31 @@ function PageLoading() {
 const TITULO_BIENVENIDA_PREDETERMINADO = 'Bienvenido al Sistema de Boletas de Notas';
 const TITULO_BIENVENIDA_ANTERIOR = 'Bienvenidos Al Sistema de Boletas De Notas';
 
+function identidadDesdeConfiguracion(config) {
+  const configuredTitle = String(config.welcomeTitle || '').trim();
+  const configuredLogo = String(config.logoDataUrl || '').trim();
+  return {
+    welcomeTitle: configuredTitle && configuredTitle !== TITULO_BIENVENIDA_ANTERIOR
+      ? configuredTitle
+      : TITULO_BIENVENIDA_PREDETERMINADO,
+    logoUrl: configuredLogo || logoDefault
+  };
+}
+
+function leerIdentidadCacheada() {
+  try {
+    const storedConfig = localStorage.getItem('config');
+    if (!storedConfig) return null;
+    const config = JSON.parse(storedConfig);
+    if (!config || typeof config !== 'object' || Array.isArray(config)) return null;
+    if (!String(config.welcomeTitle || '').trim() && !String(config.logoDataUrl || '').trim()) return null;
+    return identidadDesdeConfiguracion(config);
+  } catch (error) {
+    console.error('No se pudo cargar la identidad institucional.', error);
+    return null;
+  }
+}
+
 function rutaPorRol(rol) {
   if (rol === 'admin' || rol === 'administrador') return '/administrador';
   if (rol === 'docente') return '/docente';
@@ -64,6 +89,7 @@ function establecerRutaInicial(session) {
 function App() {
   const runOperation = useOperation();
   const [initialSession] = useState(leerSesionGuardada);
+  const [initialIdentity] = useState(leerIdentidadCacheada);
   const [session, setSession] = useState(initialSession);
   const [route, setRoute] = useState(() => establecerRutaInicial(initialSession));
   const [valor, setValor] = useState('');
@@ -75,8 +101,11 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [loginInfo, setLoginInfo] = useState('');
-  const [welcomeTitle, setWelcomeTitle] = useState(TITULO_BIENVENIDA_PREDETERMINADO);
-  const [logoUrl, setLogoUrl] = useState(logoDefault);
+  const [welcomeTitle, setWelcomeTitle] = useState(
+    initialIdentity?.welcomeTitle || TITULO_BIENVENIDA_PREDETERMINADO
+  );
+  const [logoUrl, setLogoUrl] = useState(initialIdentity?.logoUrl || logoDefault);
+  const [identityReady, setIdentityReady] = useState(Boolean(initialIdentity));
   const [mostrarLoginInstitucional, setMostrarLoginInstitucional] = useState(false);
   const [authChecking, setAuthChecking] = useState(Boolean(initialSession));
   const logoActivationRef = useRef({ clicks: 0, lastClick: 0 });
@@ -148,23 +177,17 @@ function App() {
   }, [session, limpiarSesion]);
 
   const cargarIdentidadDesdeCache = useCallback(() => {
-    try {
-      const cfg = JSON.parse(localStorage.getItem('config') || '{}');
-      if (cfg && typeof cfg === 'object') {
-        const configuredTitle = String(cfg.welcomeTitle || '').trim();
-        const t = configuredTitle && configuredTitle !== TITULO_BIENVENIDA_ANTERIOR
-          ? configuredTitle
-          : TITULO_BIENVENIDA_PREDETERMINADO;
-        setWelcomeTitle(t);
-        document.title = t;
-        const configuredLogo = String(cfg.logoDataUrl || '').trim();
-        setLogoUrl(configuredLogo || logoDefault);
-      }
-    } catch (error) {
-      console.error('No se pudo cargar la identidad institucional.', error);
-      setLogoUrl(logoDefault);
-    }
+    const identity = leerIdentidadCacheada() || {
+      welcomeTitle: TITULO_BIENVENIDA_PREDETERMINADO,
+      logoUrl: logoDefault
+    };
+    setWelcomeTitle(identity.welcomeTitle);
+    setLogoUrl(identity.logoUrl);
   }, []);
+
+  useEffect(() => {
+    if (identityReady) document.title = welcomeTitle;
+  }, [identityReady, welcomeTitle]);
 
   useEffect(() => {
     let active = true;
@@ -177,6 +200,9 @@ function App() {
       .catch((error) => {
         console.error('No se pudo sincronizar la configuración institucional.', error);
         if (active) cargarIdentidadDesdeCache();
+      })
+      .finally(() => {
+        if (active) setIdentityReady(true);
       });
     return () => { active = false; };
   }, [cargarIdentidadDesdeCache]);
@@ -343,7 +369,7 @@ function App() {
     }
   };
 
-  if (authChecking) return <PageLoading />;
+  if (authChecking || !identityReady) return <PageLoading />;
 
   if (route === '/docente' && session?.validated) {
     return (

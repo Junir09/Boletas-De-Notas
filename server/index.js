@@ -230,18 +230,37 @@ async function requireAssignedActivity(req, res, next) {
   const activityId = Number(req.params.id || req.body?.actividad_id || 0);
   if (!activityId) return res.status(400).json({ ok: false, error: 'Falta actividad_id' });
   try {
-    const [rows] = await pool.query(`
+    const assigned = await docenteTieneActividad(activityId, req.auth.dni);
+    if (!assigned) return res.status(403).json({ ok: false, error: 'Actividad no asignada al docente' });
+    return next();
+  } catch (_) {
+    return res.status(500).json({ ok: false, error: 'Error al verificar asignación' });
+  }
+}
+
+async function docenteTieneActividad(activityId, dni, executor = pool) {
+  const [rows] = await executor.query(`
       SELECT 1
       FROM curso_actividad ca
       JOIN docente_curso dc ON dc.curso_id = ca.curso_id
       WHERE ca.id = ? AND CAST(dc.dni AS UNSIGNED) = CAST(? AS UNSIGNED)
       LIMIT 1
-    `, [activityId, req.auth.dni]);
-    if (!rows.length) return res.status(403).json({ ok: false, error: 'Actividad no asignada al docente' });
-    return next();
-  } catch (_) {
-    return res.status(500).json({ ok: false, error: 'Error al verificar asignación' });
-  }
+  `, [activityId, dni]);
+  return rows.length > 0;
+}
+
+async function estudiantePerteneceActividad(activityId, dni, executor = pool) {
+  const [rows] = await executor.query(`
+    SELECT 1
+    FROM curso_actividad ca
+    JOIN estudiantes e
+      ON e.dni = ?
+      AND e.grado_id = ca.grado_id
+      AND (ca.seccion_id IS NULL OR e.seccion_id = ca.seccion_id)
+    WHERE ca.id = ?
+    LIMIT 1
+  `, [String(dni), activityId]);
+  return rows.length > 0;
 }
 
 app.use('/api', (req, res, next) => {
@@ -1453,7 +1472,36 @@ app.get('/api/actividad-notas', async (req, res) => {
   const actividadId = Number(req.query.actividad_id || 0);
   if (!actividadId) return res.status(400).json({ ok: false, error: 'Falta actividad_id' });
   try {
-    const [rows] = await pool.query('SELECT actividad_id, estudiante_dni, nota FROM actividad_nota WHERE actividad_id = ? ORDER BY estudiante_dni', [actividadId]);
+    let rows;
+    if (req.auth.role === 'alumno') {
+      if (!await estudiantePerteneceActividad(actividadId, req.auth.dni)) {
+        return res.status(403).json({ ok: false, error: 'No puedes consultar notas de esta actividad' });
+      }
+      [rows] = await pool.query(
+        'SELECT actividad_id, estudiante_dni, nota FROM actividad_nota WHERE actividad_id = ? AND estudiante_dni = ?',
+        [actividadId, String(req.auth.dni)]
+      );
+    } else if (req.auth.role === 'docente') {
+      if (!await docenteTieneActividad(actividadId, req.auth.dni)) {
+        return res.status(403).json({ ok: false, error: 'Actividad no asignada al docente' });
+      }
+      [rows] = await pool.query(`
+        SELECT an.actividad_id, an.estudiante_dni, an.nota
+        FROM actividad_nota an
+        JOIN curso_actividad ca ON ca.id = an.actividad_id
+        JOIN estudiantes e
+          ON e.dni = an.estudiante_dni
+          AND e.grado_id = ca.grado_id
+          AND (ca.seccion_id IS NULL OR e.seccion_id = ca.seccion_id)
+        WHERE an.actividad_id = ?
+        ORDER BY an.estudiante_dni
+      `, [actividadId]);
+    } else {
+      [rows] = await pool.query(
+        'SELECT actividad_id, estudiante_dni, nota FROM actividad_nota WHERE actividad_id = ? ORDER BY estudiante_dni',
+        [actividadId]
+      );
+    }
     res.json({ ok: true, data: rows });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
@@ -1780,6 +1828,28 @@ app.post('/api/actividad-notas/bulk', async (req, res, next) => requireAssignedA
   const { actividad_id, notas } = req.body || {};
   const a = Number(actividad_id || 0);
   if (!a || !Array.isArray(notas)) return res.status(400).json({ ok: false, error: 'Faltan datos' });
+  const normalizedNotes = [];
+  const submittedDnis = new Set();
+  for (const item of notas) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return res.status(400).json({ ok: false, error: 'Hay una nota con formato inválido' });
+    }
+    const dni = String(item.dni || '').trim();
+    if (!dni || dni.length > 20 || submittedDnis.has(dni)) {
+      return res.status(400).json({ ok: false, error: 'Hay un DNI inválido o repetido en las notas' });
+    }
+    submittedDnis.add(dni);
+    if (item.nota != null && typeof item.nota === 'string' && !item.nota.trim()) {
+      return res.status(400).json({ ok: false, error: 'La calificación debe ser un número entre 0 y 20' });
+    }
+    const numericGrade = item.nota == null ? null : Number(item.nota);
+    if (numericGrade != null && (!Number.isFinite(numericGrade) || numericGrade < 0 || numericGrade > 20)) {
+      return res.status(400).json({ ok: false, error: 'La calificación debe ser un número entre 0 y 20' });
+    }
+    normalizedNotes.push({ dni, nota: numericGrade == null ? null : Math.round(numericGrade) });
+  }
+  if (normalizedNotes.length === 0) return res.json({ ok: true });
+
   try {
     const activity = await requireOpenActivityPeriod(a, res);
     if (!activity) return;
@@ -1789,20 +1859,33 @@ app.post('/api/actividad-notas/bulk', async (req, res, next) => requireAssignedA
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
-      
-      // 1. Obtener notas existentes para comparar
-      const [existingRows] = await conn.query('SELECT id, estudiante_dni, nota FROM actividad_nota WHERE actividad_id = ?', [a]);
-      const existingMap = {}; // dni -> { id, nota }
-      for (const row of existingRows) {
-        existingMap[row.estudiante_dni] = row;
+
+      const placeholders = normalizedNotes.map(() => '?').join(', ');
+      const [eligibleRows] = await conn.query(`
+        SELECT e.dni
+        FROM estudiantes e
+        JOIN curso_actividad ca
+          ON ca.id = ?
+          AND e.grado_id = ca.grado_id
+          AND (ca.seccion_id IS NULL OR e.seccion_id = ca.seccion_id)
+        WHERE e.dni IN (${placeholders})
+      `, [a, ...normalizedNotes.map((item) => item.dni)]);
+      const eligibleDnis = new Set(eligibleRows.map((row) => String(row.dni)));
+      if (normalizedNotes.some((item) => !eligibleDnis.has(item.dni))) {
+        await conn.rollback();
+        return res.status(403).json({ ok: false, error: 'Una o más personas no pertenecen al grado o sección de esta actividad' });
       }
 
-      for (const item of notas) {
-        const dni = String(item.dni || '').trim();
-        const val = item.nota != null ? Math.round(Number(item.nota)) : null;
-        if (!dni) continue;
+      // 1. Obtener notas existentes para comparar
+      const [existingRows] = await conn.query('SELECT id, estudiante_dni, nota FROM actividad_nota WHERE actividad_id = ?', [a]);
+      const existingMap = new Map();
+      for (const row of existingRows) {
+        existingMap.set(String(row.estudiante_dni), row);
+      }
 
-        const current = existingMap[dni];
+      for (const item of normalizedNotes) {
+        const { dni, nota: val } = item;
+        const current = existingMap.get(dni);
 
         if (current) {
           // Existe: Verificar si cambió
@@ -1823,12 +1906,12 @@ app.post('/api/actividad-notas/bulk', async (req, res, next) => requireAssignedA
       }
       
       await conn.commit();
-      conn.release();
       res.json({ ok: true });
     } catch (err) {
       await conn.rollback();
-      conn.release();
       throw err;
+    } finally {
+      conn.release();
     }
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
@@ -1837,9 +1920,21 @@ app.post('/api/actividad-notas/bulk', async (req, res, next) => requireAssignedA
 
 app.get('/api/actividad-notas/historial', async (req, res) => {
   const actividadId = Number(req.query.actividad_id || 0);
-  const dni = String(req.query.dni || '').trim();
-  if (!actividadId || !dni) return res.status(400).json({ ok: false, error: 'Falta actividad_id o dni' });
+  if (!actividadId) return res.status(400).json({ ok: false, error: 'Falta actividad_id' });
+  let dni = String(req.query.dni || '').trim();
   try {
+    if (req.auth.role === 'alumno') {
+      dni = String(req.auth.dni);
+    } else if (!dni) {
+      return res.status(400).json({ ok: false, error: 'Falta dni' });
+    }
+    if (req.auth.role === 'docente' && !await docenteTieneActividad(actividadId, req.auth.dni)) {
+      return res.status(403).json({ ok: false, error: 'Actividad no asignada al docente' });
+    }
+    if (req.auth.role !== 'admin' && !await estudiantePerteneceActividad(actividadId, dni)) {
+      return res.status(403).json({ ok: false, error: 'No puedes consultar el historial de esta nota' });
+    }
+
     const [notaRows] = await pool.query('SELECT id, created_at, updated_at FROM actividad_nota WHERE actividad_id = ? AND estudiante_dni = ?', [actividadId, dni]);
     if (notaRows.length === 0) return res.json({ ok: true, data: null }); // No existe nota aún
 
